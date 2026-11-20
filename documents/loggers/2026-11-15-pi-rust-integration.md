@@ -757,3 +757,11 @@
 - `/hotkeys` reports the effective binding in Simplified Chinese, Traditional Chinese, and English. Shortcut events are consumed before multiline editing so Alt+Enter does not insert a newline.
 - Focused Rust formatting, `git diff --check`, independent review, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings remain. No tests, GUI/runtime, or Windows/Linux target/runtime validation were performed.
 - Upstream reference: `bigfish1913/pi-rust` commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT), already recorded in `LICENSES/third-party/`. Details: `documents/planning/2026-11-20-rust-migration-batch-83-pi-followup-keybinding/`.
+
+## 2026-11-20 Batch 84 Material dequeue action
+
+- Material now honors pinned pi-rust app.message.dequeue (Alt+Up; Windows Alt+Q), including settings.keybindings overrides, a queue-card Restore to draft action, and localized /hotkeys help in all three UI languages.
+- Drained steering then follow-up messages are prepended to the current draft in upstream order, and all queued image payloads are restored. Restored images are never truncated; if their count or bytes exceed the ordinary composer limits, send and queue stay disabled until the user removes enough images.
+- app-agent now returns the complete queued text and image payload only for explicit dequeue; ordinary queue refreshes remain count-only. Empty and failed queue restores have separate UI outcomes.
+- Focused Rust formatting, git diff --check, independent review, and locked offline macOS host cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified passed. Existing Android/Homebrew dead-code and block 0.1.6 future-incompatibility warnings remain. No tests, GUI/keyboard interaction, or Windows/Linux target/runtime validation were performed.
+- Upstream reference: bigfish1913/pi-rust commit 668d7d7b570954715f7781bf22e005ad83d51b2e (MIT), already recorded in LICENSES/third-party/. Details: documents/planning/2026-11-20-rust-migration-batch-84-pi-dequeue/.

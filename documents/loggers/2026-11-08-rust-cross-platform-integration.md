@@ -965,3 +965,10 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Source-family counts are unchanged by this feature-only batch: Rust 769, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. These counts include upstream/support/packaging files and are not a migration percentage.
 - Kudu scanner coverage, remaining pi-rust TUI/extensions, Cleaner Plus workflows, Android CleanAD recipe execution/device evidence, cross-platform target validation, and whole-project legacy reachability review remain open. No legacy source was removed.
 - Focused formatting, diff check, independent review, and locked/offline macOS host Cargo check passed. No tests, UI/runtime, or Windows/Linux target/runtime checks were run. Details: `documents/planning/2026-11-20-rust-migration-batch-83-pi-followup-keybinding/`.
+
+## 2026-11-20 Batch 84 Rust migration status
+
+- Added pinned pi-rust app.message.dequeue to the Rust Material chat. It restores ordered queue text and every queued image into the current draft and exposes the platform default keybinding and queue-card action. The Rust/Python/PowerShell/JS source-file inventory is unchanged because this batch edited existing Rust files only.
+- Restored images beyond the ordinary draft cap remain in the draft; Material disables send/queue until the user removes enough attachments. This avoids data loss from a destructive queue drain.
+- Kudu POSIX manual cleanup/receipt parity, remaining pi-rust TUI/extensions, Android CleanAD recipes/device evidence, Cleaner Plus remaining workflows, Windows/Linux validation, and project-wide legacy reachability review remain open. No legacy source was removed.
+- Focused formatting, git diff --check, independent review, and locked offline macOS host Cargo check passed. No tests, GUI/keyboard interaction, or Windows/Linux target/runtime checks were run. Details: documents/planning/2026-11-20-rust-migration-batch-84-pi-dequeue/.

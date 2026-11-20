@@ -432,3 +432,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 - This batch adds one pi-rust keyboard action to the Rust Material UI. It does not remove or rewrite legacy components, so source-family counts and cleanup decisions are unchanged.
 - The whole-project legacy reachability review remains open; no Swift/C#/Python or other non-Rust source was deleted based on this feature slice. See `documents/planning/2026-11-20-rust-migration-batch-83-pi-followup-keybinding/` for implementation and validation scope.
+
+## 2026-11-20 Batch 84 Rust migration status
+
+- The pi-rust dequeue behavior was added to existing Rust modules. No non-Rust source was removed or rewritten in this batch; full legacy reachability and parity review remain open.
+- Count-only queue summaries and full dequeue payloads use separate event shapes, and restored images remain available in the draft even when the standard attachment cap is exceeded. See documents/planning/2026-11-20-rust-migration-batch-84-pi-dequeue/.

@@ -13,6 +13,7 @@ pub(super) struct ChatKeyBindings {
     clipboard_paste_image: Vec<KeyboardShortcut>,
     external_editor: Vec<KeyboardShortcut>,
     message_follow_up: Vec<KeyboardShortcut>,
+    message_dequeue: Vec<KeyboardShortcut>,
 }
 
 impl ChatKeyBindings {
@@ -52,6 +53,10 @@ impl ChatKeyBindings {
         bindings.message_follow_up = apply_override(
             overrides.get("app.message.followUp"),
             bindings.message_follow_up,
+        );
+        bindings.message_dequeue = apply_override(
+            overrides.get("app.message.dequeue"),
+            bindings.message_dequeue,
         );
         bindings
     }
@@ -125,6 +130,14 @@ impl ChatKeyBindings {
         format_shortcuts(&self.message_follow_up)
     }
 
+    pub(super) fn consume_message_dequeue(&self, input: &mut egui::InputState) -> bool {
+        consume_shortcuts(input, &self.message_dequeue)
+    }
+
+    pub(super) fn message_dequeue_label(&self) -> Option<String> {
+        format_shortcuts(&self.message_dequeue)
+    }
+
     pub(super) fn consume_paste_event(&self, input: &mut egui::InputState) -> Option<String> {
         let mut pasted_text = None;
         input.events.retain(|event| match event {
@@ -168,6 +181,11 @@ impl Default for ChatKeyBindings {
                 ]
             } else {
                 vec![KeyboardShortcut::new(Modifiers::ALT, Key::Enter)]
+            },
+            message_dequeue: if cfg!(windows) {
+                vec![KeyboardShortcut::new(Modifiers::ALT, Key::Q)]
+            } else {
+                vec![KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp)]
             },
         }
     }

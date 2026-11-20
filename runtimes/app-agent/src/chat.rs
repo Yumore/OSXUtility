@@ -323,6 +323,13 @@ pub struct ChatQueuedMessage {
     pub image_count: usize,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatQueueRestoreMessage {
+    pub kind: ChatQueueKind,
+    pub text: String,
+    pub images: Vec<ai::types::ImageContent>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatToolState {
     pub available: Vec<String>,
@@ -384,6 +391,7 @@ pub enum ChatEvent {
     ThinkingLevelChanged(ai::types::ThinkingLevel),
     ThinkingVisibilityOverrideChanged(Result<Option<bool>, ChatFailure>),
     QueueUpdated(Vec<ChatQueuedMessage>),
+    QueueRestored(Result<Vec<ChatQueueRestoreMessage>, ChatFailure>),
     QueueAccepted {
         kind: ChatQueueKind,
         text: String,
@@ -537,6 +545,7 @@ enum ChatCommand {
     Steer(String, Vec<ai::types::ImageContent>),
     FollowUp(String, Vec<ai::types::ImageContent>),
     ClearQueue,
+    DequeueQueue,
     Compact,
     LoadTree,
     NavigateTree(String),
@@ -734,6 +743,10 @@ impl ChatClient {
 
     pub fn clear_queue(&self) -> bool {
         self.commands.send(ChatCommand::ClearQueue).is_ok()
+    }
+
+    pub fn dequeue_queue(&self) -> bool {
+        self.commands.send(ChatCommand::DequeueQueue).is_ok()
     }
 
     pub fn compact(&self) -> bool {
@@ -2396,6 +2409,9 @@ async fn run_chat(
                             }
                         }
                     }
+                    Some(ChatCommand::DequeueQueue) => {
+                        restore_queue_to_client(&events, &session).await;
+                    }
                     Some(ChatCommand::SetThinkingVisibilityOverride(hide)) => {
                         let result = set_thinking_visibility_override(&session, hide).await;
                         let _ = events.send(ChatEvent::ThinkingVisibilityOverrideChanged(result));
@@ -2963,6 +2979,9 @@ async fn run_chat(
                             }
                         }
                     }
+                    Some(ChatCommand::DequeueQueue) => {
+                        restore_queue_to_client(&events, &session).await;
+                    }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
                     }
@@ -3409,6 +3428,40 @@ async fn send_queue_update(
 ) {
     if let Ok(messages) = queue_snapshot(session).await {
         let _ = events.send(ChatEvent::QueueUpdated(messages));
+    }
+}
+
+async fn restore_queue_to_client(
+    events: &mpsc::Sender<ChatEvent>,
+    session: &cli::agent_session::AgentSession,
+) {
+    match session.lane().clear_queue().await {
+        Ok(queue) => {
+            let messages = queue
+                .steering
+                .into_iter()
+                .map(|message| ChatQueueRestoreMessage {
+                    kind: ChatQueueKind::Steering,
+                    text: message.text,
+                    images: message.images,
+                })
+                .chain(
+                    queue
+                        .follow_up
+                        .into_iter()
+                        .map(|message| ChatQueueRestoreMessage {
+                            kind: ChatQueueKind::FollowUp,
+                            text: message.text,
+                            images: message.images,
+                        }),
+                )
+                .collect();
+            let _ = events.send(ChatEvent::QueueRestored(Ok(messages)));
+            send_queue_update(events, session).await;
+        }
+        Err(_) => {
+            let _ = events.send(ChatEvent::QueueRestored(Err(ChatFailure::Queue)));
+        }
     }
 }
 

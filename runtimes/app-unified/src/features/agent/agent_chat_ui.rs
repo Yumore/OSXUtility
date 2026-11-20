@@ -87,6 +87,42 @@ fn safe_external_editor_detail(detail: &str) -> String {
     }
 }
 
+fn standard_base64_decoded_len(value: &str) -> Option<usize> {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() || bytes.len() % 4 != 0 {
+        return None;
+    }
+    let padding = bytes.iter().rev().take_while(|byte| **byte == b'=').count();
+    if padding > 2 {
+        return None;
+    }
+    let content_len = bytes.len().checked_sub(padding)?;
+    if bytes[..content_len]
+        .iter()
+        .any(|byte| !(byte.is_ascii_alphanumeric() || matches!(*byte, b'+' | b'/')))
+    {
+        return None;
+    }
+    let expected_content_remainder = match padding {
+        0 => 0,
+        1 => 3,
+        2 => 2,
+        _ => return None,
+    };
+    if content_len % 4 != expected_content_remainder {
+        return None;
+    }
+    (bytes.len() / 4).checked_mul(3)?.checked_sub(padding)
+}
+
+fn merge_queue_text_into_draft(queued_text: &str, current: &str) -> String {
+    if current.trim().is_empty() {
+        queued_text.to_owned()
+    } else {
+        format!("{queued_text}\n\n{current}")
+    }
+}
+
 fn extension_command_invocation(
     input: &str,
     commands: &[app_agent::ChatExtensionCommand],
@@ -348,6 +384,12 @@ struct PendingQueueSubmission {
     kind: app_agent::ChatQueueKind,
     submitted_text: String,
     draft_text: String,
+}
+
+#[derive(Clone, Copy)]
+enum QueueRestoreNotice {
+    Empty,
+    Restored(usize),
 }
 
 #[derive(Clone)]
@@ -744,6 +786,8 @@ pub(crate) struct AgentChatPanel {
     queued_messages: Vec<app_agent::ChatQueuedMessage>,
     pending_queue_submission: Option<PendingQueueSubmission>,
     queue_clear_pending: bool,
+    queue_restore_pending: bool,
+    queue_restore_notice: Option<QueueRestoreNotice>,
     streaming_index: Option<usize>,
     transcript_scroll_to_latest: bool,
     transcript_history_page: usize,
@@ -846,7 +890,7 @@ impl AgentChatPanel {
         self.system_prompt_override = preferences.pi_system_prompt_override.clone();
         self.appended_system_prompt = preferences.pi_system_prompt.clone();
         self.ensure_started();
-        self.poll();
+        self.poll(ui, language);
         self.poll_clipboard_paste(ui);
         self.poll_external_editor();
         self.load_thinking_visibility_if_needed();
@@ -1373,9 +1417,40 @@ impl AgentChatPanel {
             self.show_scoped_models_selector(ui.ctx(), language);
 
             self.show_queue_panel(ui, theme, language);
-            let composer_enabled =
-                self.pending_queue_submission.is_none() && self.oauth_busy.is_none();
+            let mut composer_enabled = self.pending_queue_submission.is_none()
+                && self.oauth_busy.is_none()
+                && !self.queue_restore_pending;
             let composer_id = egui::Id::new("agent-chat-prompt-composer");
+            let model_popup_id = ui
+                .make_persistent_id(egui::Id::new("agent_chat_model_selector"))
+                .with("popup");
+            let thinking_popup_id = ui
+                .make_persistent_id(egui::Id::new("agent_chat_thinking_level"))
+                .with("popup");
+            let composer_focused = ui.memory(|memory| memory.has_focus(composer_id));
+            let chat_shortcut_overlays_closed = !self.scoped_models_selector.is_open()
+                && !self.tools_selector.is_open()
+                && !self.image_preview_selector_open
+                && self.extension_dialog.is_none()
+                && self.oauth_busy.is_none()
+                && self.oauth_prompt.is_none()
+                && !egui::Popup::is_id_open(ui.ctx(), model_popup_id)
+                && !egui::Popup::is_id_open(ui.ctx(), thinking_popup_id);
+            let dequeue_shortcut_requested = composer_enabled
+                && composer_focused
+                && chat_shortcut_overlays_closed
+                && !self.model_picker_requested
+                && !self.thinking_picker_requested
+                && self.external_editor_task.is_none()
+                && self.chat_key_bindings.as_ref().is_some_and(|bindings| {
+                    ui.input_mut(|input| bindings.consume_message_dequeue(input))
+                });
+            if dequeue_shortcut_requested {
+                self.request_queue_restore();
+                composer_enabled = self.pending_queue_submission.is_none()
+                    && self.oauth_busy.is_none()
+                    && !self.queue_restore_pending;
+            }
             self.prompt_autocomplete.update(
                 ui,
                 composer_id,
@@ -1414,21 +1489,6 @@ impl AgentChatPanel {
             {
                 self.reset_prompt_history_navigation();
             }
-            let model_popup_id = ui
-                .make_persistent_id(egui::Id::new("agent_chat_model_selector"))
-                .with("popup");
-            let thinking_popup_id = ui
-                .make_persistent_id(egui::Id::new("agent_chat_thinking_level"))
-                .with("popup");
-            let composer_focused = ui.memory(|memory| memory.has_focus(composer_id));
-            let chat_shortcut_overlays_closed = !self.scoped_models_selector.is_open()
-                && !self.tools_selector.is_open()
-                && !self.image_preview_selector_open
-                && self.extension_dialog.is_none()
-                && self.oauth_busy.is_none()
-                && self.oauth_prompt.is_none()
-                && !egui::Popup::is_id_open(ui.ctx(), model_popup_id)
-                && !egui::Popup::is_id_open(ui.ctx(), thinking_popup_id);
             let can_handle_chat_shortcut =
                 composer_focused && self.can_manage_turn() && chat_shortcut_overlays_closed;
             let select_model_requested = can_handle_chat_shortcut
@@ -1547,6 +1607,7 @@ impl AgentChatPanel {
                 self.extension_editor_focus_requested = false;
             }
             if composer_response.changed() {
+                self.queue_restore_notice = None;
                 self.reset_prompt_history_navigation();
             }
             let mut can_send = false;
@@ -1576,10 +1637,12 @@ impl AgentChatPanel {
                     || !self.attachments.is_empty()
                     || !self.text_attachments.is_empty())
                 && !clipboard_paste_pending
+                && self.image_attachments_fit_limits()
                 && (self.attachments.is_empty() || self.supports_image_input())
                 && self.oauth_busy.is_none()
                 && self.pending_queue_submission.is_none()
-                && !self.queue_clear_pending;
+                && !self.queue_clear_pending
+                && !self.queue_restore_pending;
             ui.horizontal(|ui| {
                 if self.running {
                     ui.spinner();
@@ -1615,6 +1678,7 @@ impl AgentChatPanel {
                         || !self.attachments.is_empty()
                         || !self.text_attachments.is_empty())
                         && !clipboard_paste_pending
+                        && self.image_attachments_fit_limits()
                         && (self.attachments.is_empty() || self.supports_image_input())
                         && !self.compacting
                         && !self.exporting
@@ -1626,7 +1690,8 @@ impl AgentChatPanel {
                         && !self.extension_command_running
                         && self.oauth_busy.is_none()
                         && self.pending_queue_submission.is_none()
-                        && !self.queue_clear_pending;
+                        && !self.queue_clear_pending
+                        && !self.queue_restore_pending;
                     if ui
                         .add_enabled(
                             can_send,
@@ -1814,6 +1879,7 @@ impl AgentChatPanel {
             && self.oauth_busy.is_none()
             && self.pending_queue_submission.is_none()
             && !self.queue_clear_pending
+            && !self.queue_restore_pending
             && self.tool_approvals.is_empty()
     }
 
@@ -1831,6 +1897,7 @@ impl AgentChatPanel {
             && self.oauth_busy.is_none()
             && self.pending_queue_submission.is_none()
             && !self.queue_clear_pending
+            && !self.queue_restore_pending
     }
 
     fn handle_double_escape(&mut self, ui: &mut egui::Ui, composer_focused: bool) {
@@ -1963,6 +2030,8 @@ impl AgentChatPanel {
         self.clear_usage_details();
         self.pending_queue_submission = None;
         self.queue_clear_pending = false;
+        self.queue_restore_pending = false;
+        self.queue_restore_notice = None;
         self.pending_model = None;
         self.pending_thinking_level = None;
         self.tool_approvals.clear();
@@ -2144,7 +2213,9 @@ impl AgentChatPanel {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
-                    self.pending_queue_submission.is_none() && self.supports_image_input(),
+                    self.pending_queue_submission.is_none()
+                        && !self.queue_restore_pending
+                        && self.supports_image_input(),
                     egui::Button::new(language::text(language, "agent_chat_attach_images")),
                 )
                 .on_hover_text(language::text(language, hover_key))
@@ -2154,7 +2225,7 @@ impl AgentChatPanel {
             }
             if ui
                 .add_enabled(
-                    self.pending_queue_submission.is_none(),
+                    self.pending_queue_submission.is_none() && !self.queue_restore_pending,
                     egui::Button::new(language::text(language, "agent_chat_attach_text_files")),
                 )
                 .on_hover_text(language::text(language, "agent_chat_text_attachment_limit"))
@@ -2174,7 +2245,7 @@ impl AgentChatPanel {
                 );
                 if ui
                     .add_enabled(
-                        self.pending_queue_submission.is_none(),
+                        self.pending_queue_submission.is_none() && !self.queue_restore_pending,
                         egui::Button::new("×"),
                     )
                     .clicked()
@@ -2193,7 +2264,7 @@ impl AgentChatPanel {
                 );
                 if ui
                     .add_enabled(
-                        self.pending_queue_submission.is_none(),
+                        self.pending_queue_submission.is_none() && !self.queue_restore_pending,
                         egui::Button::new("×"),
                     )
                     .clicked()
@@ -2217,6 +2288,12 @@ impl AgentChatPanel {
         }
         ui.small(language::text(language, "agent_chat_attachment_limit"));
         ui.small(language::text(language, "agent_chat_text_attachment_limit"));
+        if !self.image_attachments_fit_limits() {
+            ui.colored_label(
+                app_material::warning(),
+                language::text(language, "agent_chat_queue_restore_limits_warning"),
+            );
+        }
         if self.text_attachment_error {
             ui.colored_label(
                 app_material::warning(),
@@ -3211,18 +3288,40 @@ impl AgentChatPanel {
     }
 
     fn show_queue_panel(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
-        if self.queued_messages.is_empty() && !self.queue_clear_pending {
+        if self.queued_messages.is_empty()
+            && !self.queue_clear_pending
+            && !self.queue_restore_pending
+            && self.queue_restore_notice.is_none()
+        {
             return;
         }
         let mut clear_clicked = false;
-        let can_clear = self.pending_queue_submission.is_none()
+        let mut restore_clicked = false;
+        let can_clear = !self.queued_messages.is_empty()
+            && self.pending_queue_submission.is_none()
             && !self.queue_clear_pending
+            && !self.queue_restore_pending
             && self.oauth_busy.is_none();
+        let can_restore = !self.queued_messages.is_empty()
+            && self.pending_queue_submission.is_none()
+            && !self.queue_clear_pending
+            && !self.queue_restore_pending
+            && self.oauth_busy.is_none()
+            && self.external_editor_task.is_none();
         super::material_card(ui, theme, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(language::text(language, "agent_chat_queue_title")).strong(),
                 );
+                if ui
+                    .add_enabled(
+                        can_restore,
+                        egui::Button::new(language::text(language, "agent_chat_queue_restore")),
+                    )
+                    .clicked()
+                {
+                    restore_clicked = true;
+                }
                 if ui
                     .add_enabled(
                         can_clear,
@@ -3236,7 +3335,24 @@ impl AgentChatPanel {
                     ui.spinner();
                     ui.weak(language::text(language, "agent_chat_queue_clearing"));
                 }
+                if self.queue_restore_pending {
+                    ui.spinner();
+                    ui.weak(language::text(language, "agent_chat_queue_restoring"));
+                }
             });
+            if let Some(notice) = self.queue_restore_notice {
+                match notice {
+                    QueueRestoreNotice::Empty => {
+                        ui.weak(language::text(language, "agent_chat_queue_restore_empty"));
+                    }
+                    QueueRestoreNotice::Restored(count) => {
+                        ui.weak(
+                            language::text(language, "agent_chat_queue_restore_complete")
+                                .replace("{count}", &count.to_string()),
+                        );
+                    }
+                }
+            }
             egui::ScrollArea::vertical()
                 .id_salt("agent_chat_pending_queue")
                 .max_height(96.0)
@@ -3266,6 +3382,9 @@ impl AgentChatPanel {
                     }
                 });
         });
+        if restore_clicked {
+            self.request_queue_restore();
+        }
         if clear_clicked {
             if self
                 .client
@@ -3273,6 +3392,7 @@ impl AgentChatPanel {
                 .is_some_and(|client| client.clear_queue())
             {
                 self.queue_clear_pending = true;
+                self.queue_restore_notice = None;
                 self.error = None;
             } else {
                 self.error = Some(ChatFailure::Runtime);
@@ -3280,11 +3400,52 @@ impl AgentChatPanel {
         }
     }
 
+    fn request_queue_restore(&mut self) {
+        if self.queue_restore_pending
+            || self.queue_clear_pending
+            || self.pending_queue_submission.is_some()
+            || self.oauth_busy.is_some()
+            || self.external_editor_task.is_some()
+        {
+            return;
+        }
+        if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.dequeue_queue())
+        {
+            self.queue_restore_pending = true;
+            self.queue_restore_notice = None;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
+    }
+
+    fn image_attachments_fit_limits(&self) -> bool {
+        self.attachments.len() <= MAX_CHAT_IMAGES
+            && self
+                .attachments
+                .iter()
+                .all(|attachment| attachment.bytes_len <= MAX_CHAT_IMAGE_BYTES)
+            && self
+                .attachments
+                .iter()
+                .map(|attachment| attachment.bytes_len)
+                .fold(0_usize, usize::saturating_add)
+                <= MAX_CHAT_IMAGE_TOTAL_BYTES
+    }
+
     fn queue_message(&mut self, kind: app_agent::ChatQueueKind, language: Language) {
         if self.pending_queue_submission.is_some() {
             return;
         }
+        if !self.image_attachments_fit_limits() {
+            self.error = Some(ChatFailure::Attachment);
+            return;
+        }
         self.extension_auto_send = None;
+        self.queue_restore_notice = None;
         let draft_text = self.input.trim().to_owned();
         if draft_text.is_empty() && self.attachments.is_empty() && self.text_attachments.is_empty()
         {
@@ -4135,6 +4296,9 @@ impl AgentChatPanel {
                 let follow_up = bindings
                     .message_follow_up_label()
                     .unwrap_or_else(|| disabled.to_owned());
+                let dequeue = bindings
+                    .message_dequeue_label()
+                    .unwrap_or_else(|| disabled.to_owned());
                 let model_cycle_hint =
                     language::text(language, "agent_chat_model_cycle_shortcut_hint")
                         .replace("{forward}", &forward)
@@ -4157,8 +4321,11 @@ impl AgentChatPanel {
                 let follow_up_hint =
                     language::text(language, "agent_chat_message_follow_up_shortcut_hint")
                         .replace("{follow_up}", &follow_up);
+                let dequeue_hint =
+                    language::text(language, "agent_chat_message_dequeue_shortcut_hint")
+                        .replace("{dequeue}", &dequeue);
                 let markdown = format!(
-                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
+                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
@@ -4169,7 +4336,8 @@ impl AgentChatPanel {
                     thinking_toggle_hint,
                     clipboard_paste_image_hint,
                     external_editor_hint,
-                    follow_up_hint
+                    follow_up_hint,
+                    dequeue_hint
                 );
                 let mut rendered = MarkdownMessage::new();
                 rendered.set_content(&markdown);
@@ -5590,7 +5758,7 @@ impl AgentChatPanel {
         }
     }
 
-    fn poll(&mut self) {
+    fn poll(&mut self, ui: &egui::Ui, language: Language) {
         let mut imported_session_to_open = None;
         loop {
             let received = match self.client.as_ref() {
@@ -5672,6 +5840,8 @@ impl AgentChatPanel {
                     self.resources = resources;
                     self.pending_queue_submission = None;
                     self.queue_clear_pending = false;
+                    self.queue_restore_pending = false;
+                    self.queue_restore_notice = None;
                     self.ready = true;
                     self.error = None;
                 }
@@ -5714,6 +5884,55 @@ impl AgentChatPanel {
                 Ok(ChatEvent::QueueUpdated(messages)) => {
                     self.queued_messages = messages;
                 }
+                Ok(ChatEvent::QueueRestored(result)) => {
+                    self.queue_restore_pending = false;
+                    match result {
+                        Ok(messages) if messages.is_empty() => {
+                            self.queued_messages.clear();
+                            self.queue_restore_notice = Some(QueueRestoreNotice::Empty);
+                            self.error = None;
+                        }
+                        Ok(messages) => {
+                            self.queued_messages.clear();
+                            let count = messages.len();
+                            let queued_text = messages
+                                .iter()
+                                .map(|message| message.text.as_str())
+                                .collect::<Vec<_>>()
+                                .join("\n\n");
+                            let merged = merge_queue_text_into_draft(&queued_text, &self.input);
+                            self.prompt_editor.set_text_at_end(
+                                ui,
+                                egui::Id::new("agent-chat-prompt-composer"),
+                                &mut self.input,
+                                merged,
+                            );
+                            self.reset_prompt_history_navigation();
+                            for message in messages {
+                                for image in message.images {
+                                    let bytes_len = standard_base64_decoded_len(&image.data)
+                                        .unwrap_or(MAX_CHAT_IMAGE_BYTES.saturating_add(1));
+                                    let index = self.attachments.len() + 1;
+                                    let name =
+                                        language::text(language, "agent_chat_queue_image_name")
+                                            .replace("{index}", &index.to_string());
+                                    self.attachments.push(ChatAttachment {
+                                        name,
+                                        image,
+                                        bytes_len,
+                                    });
+                                }
+                            }
+                            self.sync_editor_change(false);
+                            self.queue_restore_notice = Some(QueueRestoreNotice::Restored(count));
+                            self.error = None;
+                        }
+                        Err(error) => {
+                            self.queue_restore_notice = None;
+                            self.error = Some(error);
+                        }
+                    }
+                }
                 Ok(ChatEvent::QueueAccepted { kind, text }) => {
                     let accepted_draft = self
                         .pending_queue_submission
@@ -5735,6 +5954,7 @@ impl AgentChatPanel {
                 Ok(ChatEvent::QueueCleared) => {
                     self.queued_messages.clear();
                     self.queue_clear_pending = false;
+                    self.queue_restore_notice = None;
                 }
                 Ok(ChatEvent::Usage(usage)) => {
                     self.usage = Some(usage);
@@ -6143,6 +6363,8 @@ impl AgentChatPanel {
                     self.resources = resources;
                     self.pending_queue_submission = None;
                     self.queue_clear_pending = false;
+                    self.queue_restore_pending = false;
+                    self.queue_restore_notice = None;
                     self.retry_available = retry_supported;
                     self.forking = false;
                     self.exported_path = None;
@@ -6245,6 +6467,7 @@ impl AgentChatPanel {
                     if error == ChatFailure::Queue {
                         self.pending_queue_submission = None;
                         self.queue_clear_pending = false;
+                        self.queue_restore_pending = false;
                     }
                     if error == ChatFailure::Tree {
                         self.tree_loading = false;
@@ -6289,6 +6512,8 @@ impl AgentChatPanel {
                     self.pending_thinking_level = None;
                     self.pending_queue_submission = None;
                     self.queue_clear_pending = false;
+                    self.queue_restore_pending = false;
+                    self.queue_restore_notice = None;
                     self.queued_messages.clear();
                     self.tool_approvals.clear();
                     self.clear_tree();
@@ -6384,6 +6609,11 @@ impl AgentChatPanel {
     fn send_with_extension_command(&mut self, allow_extension_command: bool, language: Language) {
         self.extension_auto_send = None;
         self.extension_editor_notice = None;
+        if !self.image_attachments_fit_limits() {
+            self.error = Some(ChatFailure::Attachment);
+            return;
+        }
+        self.queue_restore_notice = None;
         let draft_text = self.input.trim().to_owned();
         if draft_text.is_empty() && self.attachments.is_empty() && self.text_attachments.is_empty()
         {
@@ -7363,6 +7593,8 @@ impl AgentChatPanel {
         self.queued_messages.clear();
         self.pending_queue_submission = None;
         self.queue_clear_pending = false;
+        self.queue_restore_pending = false;
+        self.queue_restore_notice = None;
         self.streaming_index = None;
         self.input.clear();
         self.last_editor_change_text.clone_from(&self.input);

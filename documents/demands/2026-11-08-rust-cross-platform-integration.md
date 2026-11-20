@@ -1921,3 +1921,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - egui Material 聊天区接入 `app.message.followUp`：默认 Alt+Enter，Windows 另有 Ctrl+Q；空闲时发送，生成中时排入后续消息队列。用户配置覆盖和 `/hotkeys` 简中、繁中、英语提示均已支持。
 - macOS host 锁定离线 Cargo check、定向 Rustfmt、`git diff --check` 与独立复核通过；未运行测试、GUI/键盘运行验证或 Windows/Linux target/运行验证。详见 `documents/planning/2026-11-20-rust-migration-batch-83-pi-followup-keybinding/`。
 - 本批不删除旧语言组件；整体迁移与跨平台验收仍未完成。
+
+## 2026-11-20 Batch 84 pi-rust 队列恢复
+
+- Material 聊天区接入 pinned pi-rust app.message.dequeue：macOS/Linux 默认 Alt+Up，Windows 默认 Alt+Q；支持 settings.keybindings 覆盖、队列卡片恢复按钮和三语 /hotkeys 提示。
+- 按上游 steering 后 follow-up 的顺序恢复消息，将队列文本置于当前草稿前并把队列图片完整恢复为附件。若附件超出 Material 的 4 张、单张 5 MiB、合计 16 MiB 限制，仍保留所有恢复的图片并禁用发送/排队，直到用户移除附件至限制内。
+- 定向 Rustfmt、git diff --check 和锁定离线 macOS host cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified 通过；保留已有 Android/Homebrew dead-code 警告和 block 0.1.6 future-incompatibility 提示。未运行测试、GUI/键盘交互或 Windows/Linux target/运行验证。
+- 本批不删除旧语言组件；整体 Rust 迁移、其余 pi-rust/Kudu/Android/旧语言可达性审查仍未完成。实现与边界记录：documents/planning/2026-11-20-rust-migration-batch-84-pi-dequeue/。

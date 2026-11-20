@@ -30,6 +30,26 @@ pub(crate) struct PromptEditor {
 }
 
 impl PromptEditor {
+    pub(crate) fn set_text_at_end(
+        &mut self,
+        ui: &egui::Ui,
+        editor_id: egui::Id,
+        text: &mut String,
+        replacement: String,
+    ) {
+        *text = replacement;
+        let mut state = TextEditState::load(ui.ctx(), editor_id).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::one(CCursor::new(text.chars().count()))));
+        state.store(ui.ctx(), editor_id);
+        self.last_action_was_kill = false;
+        self.last_action_was_yank = false;
+        self.last_yank_range = None;
+        self.jump_mode = None;
+        self.pending_jump_target = None;
+    }
+
     pub(crate) fn insert_paste_at_cursor(
         &mut self,
         ui: &egui::Ui,
