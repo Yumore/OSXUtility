@@ -1,6 +1,7 @@
 use app_core::cancellation::CancellationToken;
 use app_core::kudu_malware_rules::{
-    validate_rule_bundle, KuduMalwareRuleBundle, KuduMalwareRuleFile, KuduMalwareRuleUpdatePhase,
+    compile_rule_sources_with_fallback, validate_rule_bundle, KuduMalwareRuleBundle,
+    KuduMalwareRuleCompileSummary, KuduMalwareRuleFile, KuduMalwareRuleUpdatePhase,
     KuduMalwareRuleUpdateProgress, KuduMalwareRuleUpdateResult, MAX_RULE_BUNDLE_BYTES,
     MAX_RULE_COUNT, MAX_RULE_FILE_BYTES,
 };
@@ -22,7 +23,7 @@ pub(super) struct PosixKuduScanRoot {
     pub(super) max_depth: usize,
     pub(super) max_files: usize,
 }
-use yara_x::{Rules, Scanner};
+use yara_x::{Compiler, Rules, Scanner};
 
 const RULES_URL: &str = "https://cloud.usekudu.com/api/yara-rules";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
@@ -74,6 +75,8 @@ pub struct KuduYaraScanOutcome {
     pub discovered_paths: Vec<PathBuf>,
     pub rules_version: Option<String>,
     pub rules_error: Option<String>,
+    pub rules_compile_summary: Option<KuduMalwareRuleCompileSummary>,
+    pub rules_partial: bool,
     pub files_scanned: usize,
     pub discovery_incomplete: bool,
     pub incomplete: bool,
@@ -150,6 +153,7 @@ impl PosixKuduYara {
                     sha256: cache.sha256.clone(),
                     changed: false,
                     previous_version: Some(cache.version),
+                    compilation: cache.compilation,
                 });
             }
             DownloadedBundle::Body(body) => {
@@ -167,7 +171,8 @@ impl PosixKuduYara {
             "posix_kudu_yara_update_validated",
         );
 
-        let (compiled, compiled_rule_count) = compile_platform_rules(&bundle)?;
+        let (compiled, compiled_rule_count, compilation) =
+            compile_platform_rules(&bundle, cancellation)?;
         check_cancelled(cancellation)?;
         report_rule_progress(
             report_progress,
@@ -178,7 +183,13 @@ impl PosixKuduYara {
         );
 
         let mut stage = CacheStage::create(&user_data_directory)?;
-        write_cache_stage(stage.path(), &bundle, &compiled, compiled_rule_count)?;
+        write_cache_stage(
+            stage.path(),
+            &bundle,
+            &compiled,
+            compiled_rule_count,
+            compilation.clone(),
+        )?;
         check_cancelled(cancellation)?;
         report_rule_progress(
             report_progress,
@@ -197,6 +208,7 @@ impl PosixKuduYara {
             cache.sha256.eq_ignore_ascii_case(&bundle.sha256)
                 && cache.version == bundle.version
                 && cache.updated_at == bundle.updated_at
+                && cache.compilation.as_ref() == Some(&compilation)
         }) {
             return Ok(KuduMalwareRuleUpdateResult {
                 version: bundle.version,
@@ -205,6 +217,7 @@ impl PosixKuduYara {
                 sha256: bundle.sha256,
                 changed: false,
                 previous_version: latest.map(|cache| cache.version),
+                compilation: Some(compilation),
             });
         }
         check_cancelled(cancellation)?;
@@ -228,6 +241,7 @@ impl PosixKuduYara {
             sha256: bundle.sha256,
             changed,
             previous_version,
+            compilation: Some(compilation),
         })
     }
 
@@ -248,10 +262,20 @@ impl PosixKuduYara {
                 .ok()
                 .map(|cache| cache.manifest.version.clone()),
             rules_error: cache.as_ref().err().cloned(),
+            rules_compile_summary: cache
+                .as_ref()
+                .ok()
+                .and_then(|cache| cache.manifest.compilation.clone()),
+            rules_partial: cache
+                .as_ref()
+                .ok()
+                .and_then(|cache| cache.manifest.compilation.as_ref())
+                .is_some_and(KuduMalwareRuleCompileSummary::is_partial),
             incomplete: files.incomplete,
             discovery_incomplete: files.incomplete,
             ..KuduYaraScanOutcome::default()
         };
+        outcome.incomplete |= outcome.rules_partial;
         let started = Instant::now();
         let mut total_bytes = 0_u64;
         let mut scanner = cache.as_ref().ok().map(|cache| {
@@ -411,6 +435,13 @@ impl PosixKuduYara {
         let manifest_bytes = read_bounded_regular_file(&manifest_path, MAX_MANIFEST_BYTES)?;
         let manifest: RuleCacheManifest = serde_json::from_slice(&manifest_bytes)
             .map_err(|_| "Kudu YARA 缓存元数据无法解析。".to_owned())?;
+        if manifest
+            .compilation
+            .as_ref()
+            .is_some_and(|summary| !summary.is_valid())
+        {
+            return Err("Kudu YARA 缓存编译摘要无效。".to_owned());
+        }
         if manifest.engine_version != yara_x::VERSION || manifest.platform != platform_name() {
             return Err("Kudu YARA 缓存与当前 YARA-X 版本或平台不匹配。".to_owned());
         }
@@ -461,6 +492,16 @@ impl PosixKuduYara {
         if bundle.rules.len() != manifest.rules_count {
             return Err("Kudu YARA 缓存清单与规则文件数量不一致。".to_owned());
         }
+        let applicable_source_count = bundle
+            .rules
+            .iter()
+            .filter(|rule| !is_other_platform_rule(&rule.filename))
+            .count();
+        if manifest.compilation.as_ref().is_some_and(|summary| {
+            summary.source_count != applicable_source_count || summary.compiled_source_count == 0
+        }) {
+            return Err("Kudu YARA 编译摘要与适用规则数量不匹配。".to_owned());
+        }
         let compiled =
             read_bounded_regular_file(&directory.join("rules.yarc"), MAX_COMPILED_RULE_BYTES)?;
         let actual_compiled_hash = hex_digest(&Sha256::digest(&compiled));
@@ -487,6 +528,8 @@ struct RuleCacheManifest {
     platform: String,
     compiled_rule_count: usize,
     compiled_sha256: String,
+    #[serde(default)]
+    compilation: Option<KuduMalwareRuleCompileSummary>,
 }
 
 struct ActiveCache {
@@ -656,7 +699,10 @@ async fn wait_cancelled(cancellation: &CancellationToken) {
     }
 }
 
-fn compile_platform_rules(bundle: &KuduMalwareRuleBundle) -> Result<(Vec<u8>, usize), String> {
+fn compile_platform_rules(
+    bundle: &KuduMalwareRuleBundle,
+    cancellation: &CancellationToken,
+) -> Result<(Vec<u8>, usize, KuduMalwareRuleCompileSummary), String> {
     let applicable = bundle
         .rules
         .iter()
@@ -665,17 +711,35 @@ fn compile_platform_rules(bundle: &KuduMalwareRuleBundle) -> Result<(Vec<u8>, us
     if applicable.is_empty() {
         return Err("Kudu YARA bundle 不包含适用于当前 POSIX 平台的规则。".to_owned());
     }
+    let (_, (compiled, rule_count), summary) = compile_rule_sources_with_fallback(
+        &applicable,
+        || check_cancelled(cancellation),
+        compile_yara_x_sources,
+    )?;
+    Ok((compiled, rule_count, summary))
+}
+
+fn compile_yara_x_sources(sources: &[&KuduMalwareRuleFile]) -> Result<(Vec<u8>, usize), String> {
+    let total_bytes = sources
+        .iter()
+        .try_fold(0usize, |total, source| {
+            total.checked_add(source.content.len())
+        })
+        .ok_or_else(|| "Kudu YARA 规则内容大小溢出。".to_owned())?;
     let mut combined = String::new();
-    for rule in &applicable {
-        combined.push_str(&rule.content);
+    combined
+        .try_reserve(total_bytes.saturating_add(sources.len()))
+        .map_err(|_| "为 Kudu YARA 规则分配内存失败。".to_owned())?;
+    for source in sources {
+        combined.push_str(&source.content);
         combined.push('\n');
     }
-    let rules = yara_x::compile(combined.as_str()).map_err(|error| {
-        format!(
-            "Kudu YARA-X 规则编译失败：{}",
-            bounded_text(&error.to_string(), 800)
-        )
-    })?;
+    let mut compiler = Compiler::new();
+    compiler.enable_includes(false);
+    compiler
+        .add_source(combined.as_str())
+        .map_err(|error| bounded_text(&error.to_string(), 800))?;
+    let rules = compiler.build();
     let rule_count = rules.iter().len();
     if rule_count == 0 {
         return Err("Kudu YARA bundle 没有可编译的当前平台规则。".to_owned());
@@ -694,6 +758,7 @@ fn write_cache_stage(
     bundle: &KuduMalwareRuleBundle,
     compiled: &[u8],
     compiled_rule_count: usize,
+    compilation: KuduMalwareRuleCompileSummary,
 ) -> Result<(), String> {
     for rule in &bundle.rules {
         write_private_file(&stage.join(&rule.filename), rule.content.as_bytes())?;
@@ -709,6 +774,7 @@ fn write_cache_stage(
         platform: platform_name().to_owned(),
         compiled_rule_count,
         compiled_sha256,
+        compilation: Some(compilation),
     };
     let manifest = serde_json::to_vec(&manifest)
         .map_err(|error| format!("序列化 Kudu YARA 缓存清单失败：{error}"))?;

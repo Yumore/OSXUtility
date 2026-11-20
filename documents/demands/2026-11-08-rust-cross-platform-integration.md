@@ -1954,3 +1954,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 独立 CLI 文本与 HTML 显示这些检查项；HTML 对状态文本转义并继续遵守 2 MiB 报告上限。共享 Material 导出与 Bash 兼容 JSON 适配器未改变。本批仅覆盖系统防护部分，其他章节的正向状态/叙述尚未迁完，`OSXUtility/Resources/machunt.sh` 和 MIT 声明继续保留。
 - 定向 Rustfmt、`git diff --check` 与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；编译仍有既有 Android/Homebrew dead-code 与 `block v0.1.6` future-compatibility 警告。未运行测试、Machunt 实际扫描、GUI、Windows/Linux 目标编译或运行验证。实现提交 `b7c70e60` 已推送至 `origin/main`。
 - 父仓库跟踪源码族文件数仍为 Rust 778、JavaScript/TypeScript 552、PowerShell `.ps1/.psm1/.psd1` 218 加 `.ps1xml` 9、Python 3、shell 4、CMD 1、Swift/C# 0。计数不是功能迁移率；整体 Rust parity、其他 Machunt 报告章节和旧语言可达性清理仍未完成。记录见 `documents/planning/2026-11-20-rust-migration-batch-103-machunt-positive-checks/`。
+
+## 2026-11-20 Batch 104 Kudu YARA 部分规则回退
+
+- Kudu v3.8.0 的更新路径会在合并编译失败后逐文件验证，排除无法编译的规则，再编译剩余集合。Rust POSIX 与 Windows 现已采用共享回退选择器；下载 bundle 的完整 SHA-256 始终先校验，平台过滤后仍保留原始全量规则源及原摘要。
+- POSIX 在当前进程内调用 YARA-X，显式禁用 cloud source include；只将最终成功的编译产物和全量源文件写入暂存缓存。Windows 将平台适用的原始规则文件分别写入私有 worker workspace，由现有签名 worker 内部执行合并/逐文件/最终合并流程，不为每个文件启动新进程。stdout 的计数协议保持不变，stderr 增加 32 条、每条诊断文本最多 512 字节的版本化摘要。
+- POSIX manifest 与 Windows metadata 记录可选编译摘要，并兼容旧缓存。若没有有效源或最终合并失败，不激活新缓存；Windows/YARA 和 POSIX 活动扫描均将排除规则的结果标为部分覆盖。Material 更新摘要以简中、繁中和英语显示通过/排除数量及可展开的文件诊断。
+- 定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、真实 YARA 下载/扫描或设备操作；本机未安装 Windows GNU 标准库目标，Windows 专属 worker 分支未目标编译，Windows/Linux 运行验证仍待完成。既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告保留。
+- 本批只完成 Kudu 部分规则回退，不代表全工程 Rust parity 或旧语言清理完成。详细记录见 `documents/planning/2026-11-20-rust-migration-batch-104-kudu-yara-partial-fallback/`。

@@ -1,5 +1,9 @@
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
+use app_core::kudu_malware_rules::{
+    compile_rule_sources_with_fallback, KuduMalwareRuleCompileSummary, KuduMalwareRuleFile,
+    MAX_RULE_BUNDLE_BYTES, MAX_RULE_COUNT, MAX_RULE_FILE_BYTES,
+};
 use app_core::yara_scan::{
     parse_ndjson, scan_status, validate_custom_path, YaraScanRequest, YaraScanResult,
     YaraScanStatus, YaraScanner,
@@ -446,18 +450,18 @@ fn run_yara_worker_windows(args: &[OsString]) -> Result<(), (u8, String)> {
             let output_path = path_argument(&args[2])?;
             let workspace_path = path_argument(&args[3])?;
             let workspace = validate_kudu_workspace(&workspace_path).map_err(worker_error)?;
-            let source_path =
-                canonical_regular_file(&source_path, "Kudu YARA source").map_err(worker_error)?;
             let output_path =
                 absolute_path(&output_path, "Kudu compiled YARA rules").map_err(worker_error)?;
             validate_compile_paths(mode, &source_path, &output_path, &workspace)
                 .map_err(worker_error)?;
-            let compile_errors =
-                compile_kudu_rules(&source_path, &output_path, mode == "compile-kudu-scan")
-                    .map_err(worker_error)?;
+            let (compile_errors, summary) =
+                compile_kudu_rules(&source_path, &output_path).map_err(worker_error)?;
             if mode == "compile-kudu-scan" {
                 println!("KUDU_COMPILE_DIAGNOSTICS_V1\t{compile_errors}");
             }
+            let summary = serde_json::to_string(&summary)
+                .map_err(|_| worker_error("Unable to encode Kudu compile summary.".to_owned()))?;
+            eprintln!("KUDU_COMPILE_SUMMARY_V1\t{summary}");
             Ok(())
         }
         "compile-rule-tree" if args.len() == 5 => {
@@ -758,10 +762,12 @@ fn validate_compile_paths(
     output: &Path,
     workspace: &Path,
 ) -> Result<(), String> {
-    let expected = if mode == "compile-kudu-scan" {
-        ("kudu-rules.yar", "kudu-rules.yarc")
+    ensure_no_reparse_ancestors(source)?;
+    let canonical_source = canonical_path(source, "Kudu YARA source directory")?;
+    let expected_output = if mode == "compile-kudu-scan" {
+        "kudu-rules.yarc"
     } else {
-        ("kudu-update-validation.yar", "kudu-update-validation.yarc")
+        "kudu-update-validation.yarc"
     };
     if !source
         .parent()
@@ -769,8 +775,11 @@ fn validate_compile_paths(
         || !output
             .parent()
             .is_some_and(|parent| same_path(parent, workspace))
-        || source.file_name().and_then(OsStr::to_str) != Some(expected.0)
-        || output.file_name().and_then(OsStr::to_str) != Some(expected.1)
+        || source.file_name().and_then(OsStr::to_str) != Some("kudu-rule-sources")
+        || !same_path(&canonical_source, &workspace.join("kudu-rule-sources"))
+        || !fs::symlink_metadata(source)
+            .is_ok_and(|metadata| metadata.is_dir() && !is_reparse_point(&metadata))
+        || output.file_name().and_then(OsStr::to_str) != Some(expected_output)
         || !path_is_within(source, workspace)
         || !path_is_within(output, workspace)
     {
@@ -784,34 +793,45 @@ fn validate_compile_paths(
 
 #[cfg(windows)]
 fn compile_kudu_rules(
-    source_path: &Path,
+    source_directory: &Path,
     output_path: &Path,
-    ignore_invalid: bool,
-) -> Result<usize, String> {
-    let source = read_bounded_file(source_path, MAX_RULE_SOURCE_BYTES, "Kudu YARA source")?;
-    let source = std::str::from_utf8(&source)
-        .map_err(|_| "Kudu YARA source is not valid UTF-8.".to_owned())?;
-    // Kudu's cloud bundle is a flat set of concatenated rule sources. It has no
-    // trusted include-root contract, so do not let an include resolve against
-    // the worker's current directory (or escape it with `..`). The fixed
-    // rule-tree compiler below enables includes only after validating their
-    // complete dependency tree under its private root.
-    let mut compiler = Compiler::new();
-    compiler.enable_includes(false);
-    let add_failed = compiler.add_source(source).is_err();
-    let compile_error_count = compiler.errors().len().max(add_failed as usize);
-    if !ignore_invalid && compile_error_count > 0 {
-        return Err("YARA-X rejected the Kudu rule source.".to_owned());
-    }
-    let rules = compiler.build();
-    if rules.iter().len() == 0 {
-        return Err("Kudu YARA source produced no valid rules.".to_owned());
-    }
-    let serialized = rules
-        .serialize()
-        .map_err(|_| "YARA-X could not serialize the Kudu rule set.".to_owned())?;
-    if serialized.len() as u64 > MAX_COMPILED_RULE_BYTES {
-        return Err("Compiled Kudu YARA rules exceed the worker size limit.".to_owned());
+) -> Result<(usize, KuduMalwareRuleCompileSummary), String> {
+    let rule_sources = load_kudu_rule_sources(source_directory)?;
+    let source_refs = rule_sources.iter().collect::<Vec<_>>();
+    let (_, (serialized, rule_count), summary) = compile_rule_sources_with_fallback(
+        &source_refs,
+        || Ok(()),
+        |sources| {
+            let total_bytes = sources
+                .iter()
+                .try_fold(0usize, |total, source| {
+                    total.checked_add(source.content.len())
+                })
+                .ok_or_else(|| "Kudu YARA source size overflowed.".to_owned())?;
+            let mut combined = String::new();
+            combined
+                .try_reserve(total_bytes.saturating_add(sources.len()))
+                .map_err(|_| "Cannot allocate Kudu YARA source buffer.".to_owned())?;
+            for source in sources {
+                combined.push_str(&source.content);
+                combined.push('\n');
+            }
+            // Kudu's cloud bundle is a flat set of rule sources. It has no
+            // trusted include-root contract, so never resolve includes from
+            // the worker's current directory.
+            let mut compiler = Compiler::new();
+            compiler.enable_includes(false);
+            compiler
+                .add_source(combined.as_str())
+                .map_err(|error| error.to_string())?;
+            let rules = compiler.build();
+            rule_count_and_serialized(&rules)
+        },
+    )?;
+    if rule_count == 0 || serialized.len() as u64 > MAX_COMPILED_RULE_BYTES {
+        return Err(
+            "Compiled Kudu YARA rules are empty or exceed the worker size limit.".to_owned(),
+        );
     }
     let mut output = OpenOptions::new()
         .write(true)
@@ -822,7 +842,96 @@ fn compile_kudu_rules(
         .write_all(&serialized)
         .and_then(|()| output.sync_all())
         .map_err(|_| "Cannot write the Kudu YARA compiled output.".to_owned())?;
-    Ok(compile_error_count)
+    Ok((summary.rejected_source_count, summary))
+}
+
+#[cfg(windows)]
+fn rule_count_and_serialized(rules: &yara_x::Rules) -> Result<(Vec<u8>, usize), String> {
+    let rule_count = rules.iter().len();
+    if rule_count == 0 {
+        return Err("Kudu YARA source produced no valid rules.".to_owned());
+    }
+    let serialized = rules
+        .serialize()
+        .map_err(|_| "YARA-X could not serialize the Kudu rule set.".to_owned())?;
+    if serialized.len() as u64 > MAX_COMPILED_RULE_BYTES {
+        return Err("Compiled Kudu YARA rules exceed the worker size limit.".to_owned());
+    }
+    Ok((serialized, rule_count))
+}
+
+#[cfg(windows)]
+fn load_kudu_rule_sources(directory: &Path) -> Result<Vec<KuduMalwareRuleFile>, String> {
+    let canonical = canonical_path(directory, "Kudu YARA source directory")?;
+    let metadata = fs::symlink_metadata(&canonical)
+        .map_err(|_| "Kudu YARA source directory is unavailable.".to_owned())?;
+    if !metadata.is_dir() || is_reparse_point(&metadata) {
+        return Err("Kudu YARA source directory must be a regular directory.".to_owned());
+    }
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(&canonical)
+        .map_err(|_| "Cannot enumerate Kudu YARA source directory.".to_owned())?
+    {
+        if entries.len() >= MAX_RULE_COUNT {
+            return Err("Kudu YARA source file count exceeds the safety limit.".to_owned());
+        }
+        entries.push(entry.map_err(|_| "Cannot enumerate Kudu YARA source directory.".to_owned())?);
+    }
+    entries.sort_by_key(|entry| entry.file_name());
+    let mut sources = Vec::with_capacity(entries.len());
+    let mut total_bytes = 0u64;
+    for entry in entries {
+        let filename = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "Kudu YARA source filename is not valid ASCII.".to_owned())?;
+        if !valid_kudu_rule_filename(&filename) {
+            return Err("Kudu YARA source filename is invalid.".to_owned());
+        }
+        let path = entry.path();
+        let metadata = fs::symlink_metadata(&path)
+            .map_err(|_| "Kudu YARA source changed during compilation.".to_owned())?;
+        if !is_regular_non_reparse_file(&metadata) || metadata.len() == 0 {
+            return Err("Kudu YARA source is not a nonempty regular file.".to_owned());
+        }
+        let bytes = read_bounded_file(&path, MAX_RULE_FILE_BYTES as u64, "Kudu YARA source")?;
+        total_bytes = total_bytes
+            .checked_add(bytes.len() as u64)
+            .filter(|total| *total <= MAX_RULE_BUNDLE_BYTES as u64)
+            .ok_or_else(|| "Kudu YARA source bundle exceeds the safety limit.".to_owned())?;
+        let content = String::from_utf8(bytes)
+            .map_err(|_| "Kudu YARA source is not valid UTF-8.".to_owned())?;
+        sources.push(KuduMalwareRuleFile { filename, content });
+    }
+    if sources.is_empty() {
+        return Err("Kudu YARA source directory is empty.".to_owned());
+    }
+    Ok(sources)
+}
+
+#[cfg(windows)]
+fn valid_kudu_rule_filename(filename: &str) -> bool {
+    let valid = filename.len() <= 255
+        && filename.ends_with(".yar")
+        && !filename.is_empty()
+        && !filename.contains("..")
+        && filename
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+    if !valid {
+        return false;
+    }
+    let stem = filename
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        && !["COM", "LPT"].into_iter().any(|prefix| {
+            stem.strip_prefix(prefix).is_some_and(|suffix| {
+                suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_digit() && suffix != "0"
+            })
+        })
 }
 
 #[cfg(windows)]
