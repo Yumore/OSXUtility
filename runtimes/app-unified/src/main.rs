@@ -9637,7 +9637,19 @@ impl eframe::App for UnifiedApp {
             )
             .show(context, |ui| match self.page {
                 Page::Overview => self.show_overview(ui),
-                Page::About => about_panel::show(ui, self.theme, self.preferences.language),
+                Page::About => {
+                    about_panel::show(ui, self.theme, self.preferences.language);
+                    if let Some(error) = self.osxutility_update_panel.show(
+                        ui,
+                        self.theme,
+                        &mut self.preferences,
+                    ) {
+                        self.preferences_error = Some(error);
+                        if let Some(error) = self.preferences_error.as_deref() {
+                            self.record_preferences_save_error(error);
+                        }
+                    }
+                }
                 Page::Activity => self.show_activity(ui),
                 Page::Agent => {
                     self.agent_catalog_panel.show(

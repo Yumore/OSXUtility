@@ -7,7 +7,7 @@ Expose the existing self-update card through About while preserving macOS signed
 Obtain an authoritative Windows/Linux OSXUtility manifest/release endpoint and channel contract before implementing those platform checks; Gitee's CleanerPlus feed is not an app-update source.
 
 ## Current Phase
-Phase 3: Windows/Linux endpoint confirmation
+Phase 5: About route delivery; Windows/Linux endpoint confirmation remains open
 
 ## Phases
 
@@ -24,23 +24,26 @@ Phase 3: Windows/Linux endpoint confirmation
 - **Status:** complete
 
 ### Phase 3: Implementation
+- [x] Render the existing updater below About content and route preference-save errors to sampled diagnostics
 - [ ] Implement Windows/Linux checks only after the supported app feed, channels, and external link contract are confirmed
-- **Status:** pending
+- **Status:** macOS route complete; cross-platform checks pending release information
 
 ### Phase 4: Static Review & Handoff
 - [x] Record the unavailable endpoint as a blocker; do not reuse the separate CleanerPlus feed
-- [x] Report the About route call signature to the root agent
+- [x] Independently review About route integration with the app update poll loop
+- [x] Run locked offline macOS host Cargo check
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [x] Report implementation scope, validation limits, route integration contract, and endpoint blocker
-- **Status:** complete
+- [x] Record the implemented About route and Windows/Linux endpoint blocker
+- [x] Include the completed About route change and planning record in the requested migration delivery
+- **Status:** route delivery complete; full updater parity remains open
 
 ## Decisions Made
 | Decision | Rationale |
 |----------|-----------|
 | Do not implement a Windows/Linux fetch until the OSXUtility endpoint is confirmed. | The only referenced Gitee endpoint belongs to CleanerPlus, a separate product. |
-| Leave main.rs unchanged in this subtask. | The root agent is integrating route changes after Batch 98 merges to avoid overlapping edits. |
+| Keep the signed Sparkle flow unchanged on macOS. | Preserve the current app-bundle feed and signature-verification/install behavior. |
 
 ## Errors Encountered
 | Error | Resolution |
