@@ -4,10 +4,10 @@
 Display concise, bounded argument summaries for pi-rust builtin tools in collapsed Rust Material cards while retaining full arguments in the expanded view.
 
 ## Next Step
-Commit the focused implementation and planning record, push it to `origin/main`, and verify the remote tip.
+Continue the whole-project Rust migration with the next documented gap.
 
 ## Current Phase
-Phase 5: Delivery
+Phase 5: Delivery (complete)
 
 ## Phases
 
@@ -33,9 +33,9 @@ Phase 5: Delivery
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit the focused code and documentation change
-- [ ] Push to origin/main and verify the remote tip
-- **Status:** in_progress
+- [x] Commit the focused code and documentation change
+- [x] Push to origin/main and verify the remote tip
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
