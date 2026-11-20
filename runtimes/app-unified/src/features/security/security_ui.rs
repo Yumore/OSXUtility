@@ -175,12 +175,30 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "The DNS server inventory reached a display limit; results may be incomplete." => {
             "machunt_dns_capped"
         }
+        "The DNS server query returned non-UTF-8 output; results may be incomplete." => {
+            "machunt_dns_non_utf8"
+        }
         "No network proxy rows were reported." => "machunt_proxy_none",
         "The network proxy query failed or was incomplete; results may be incomplete." => {
             "machunt_proxy_incomplete"
         }
         "The network proxy inventory reached a display limit; results may be incomplete." => {
             "machunt_proxy_capped"
+        }
+        "The network proxy query returned non-UTF-8 output; results may be incomplete." => {
+            "machunt_proxy_non_utf8"
+        }
+        "The Rust hosts-file query could not open /etc/hosts; mappings could not be checked." => {
+            "machunt_hosts_file_unavailable"
+        }
+        "The Rust hosts-file query could not read the complete file; mappings may be incomplete." => {
+            "machunt_hosts_file_read_incomplete"
+        }
+        "The Rust hosts-file query reached its 1 MiB safety limit; mappings may be incomplete." => {
+            "machunt_hosts_file_capped"
+        }
+        "The Rust hosts-file query returned non-UTF-8 data; mappings may be incomplete." => {
+            "machunt_hosts_file_non_utf8"
         }
         "No recently modified files were reported in sensitive locations." => {
             "machunt_recent_files_none"
@@ -444,6 +462,28 @@ fn is_recent_files_incomplete_note(note: &str) -> bool {
             | "Some sensitive locations or file metadata could not be inspected; results may be incomplete."
             | "The current home directory is unavailable; user-scoped sensitive locations were skipped."
             | "The recent sensitive-file list reached its display limit; more paths may exist."
+    )
+}
+
+fn is_hosts_mappings_incomplete_note(note: &str) -> bool {
+    matches!(
+        note,
+        "The Rust hosts-file query could not open /etc/hosts; mappings could not be checked."
+            | "The Rust hosts-file query could not read the complete file; mappings may be incomplete."
+            | "The Rust hosts-file query reached its 1 MiB safety limit; mappings may be incomplete."
+            | "The Rust hosts-file query returned non-UTF-8 data; mappings may be incomplete."
+    )
+}
+
+fn is_network_settings_incomplete_note(note: &str) -> bool {
+    matches!(
+        note,
+        "The DNS server query failed or was incomplete; results may be incomplete."
+            | "The DNS server inventory reached a display limit; results may be incomplete."
+            | "The DNS server query returned non-UTF-8 output; results may be incomplete."
+            | "The network proxy query failed or was incomplete; results may be incomplete."
+            | "The network proxy inventory reached a display limit; results may be incomplete."
+            | "The network proxy query returned non-UTF-8 output; results may be incomplete."
     )
 }
 
@@ -1164,6 +1204,24 @@ impl UnifiedApp {
                                 "machunt_recent_files_status_review",
                                 "machunt_recent_files_status_incomplete",
                             ),
+                            (
+                                "Hosts-file mappings",
+                                "machunt_hosts_status_clear",
+                                "machunt_hosts_status_review",
+                                "machunt_hosts_status_incomplete",
+                            ),
+                            (
+                                "Configured DNS servers",
+                                "machunt_dns_status_clear",
+                                "machunt_dns_status_review",
+                                "machunt_dns_status_incomplete",
+                            ),
+                            (
+                                "Network proxy settings",
+                                "machunt_proxy_status_clear",
+                                "machunt_proxy_status_review",
+                                "machunt_proxy_status_incomplete",
+                            ),
                         ] {
                             if let Some(status) = report
                                 .check_statuses
@@ -1196,6 +1254,8 @@ impl UnifiedApp {
                             || is_running_processes_incomplete_note(note)
                             || is_browser_extensions_incomplete_note(note)
                             || is_recent_files_incomplete_note(note)
+                            || is_hosts_mappings_incomplete_note(note)
+                            || is_network_settings_incomplete_note(note)
                         {
                             ui.colored_label(
                                 app_material::warning(),

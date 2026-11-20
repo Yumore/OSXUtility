@@ -1,4 +1,4 @@
-use super::{limited_text, Finding, Report, MAX_FINDINGS};
+use super::{limited_text, CheckOutcome, CheckStatus, Finding, Report, MAX_FINDINGS};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -10,7 +10,14 @@ pub(super) fn scan() -> Report {
     let mut report = Report::default();
     let file = match File::open(HOSTS_PATH) {
         Ok(file) => file,
-        Err(_) => return report,
+        Err(_) => {
+            report.notes.push(
+                "The Rust hosts-file query could not open /etc/hosts; mappings could not be checked."
+                    .to_owned(),
+            );
+            push_status(&mut report, CheckOutcome::Incomplete);
+            return report;
+        }
     };
     let mut bytes = Vec::new();
     let read_result = file.take(MAX_HOSTS_BYTES + 1).read_to_end(&mut bytes);
@@ -25,6 +32,14 @@ pub(super) fn scan() -> Report {
         bytes.truncate(MAX_HOSTS_BYTES as usize);
         report.notes.push(
             "The Rust hosts-file query reached its 1 MiB safety limit; mappings may be incomplete."
+                .to_owned(),
+        );
+        report.truncated = true;
+    }
+
+    if std::str::from_utf8(&bytes).is_err() {
+        report.notes.push(
+            "The Rust hosts-file query returned non-UTF-8 data; mappings may be incomplete."
                 .to_owned(),
         );
         report.truncated = true;
@@ -57,7 +72,31 @@ pub(super) fn scan() -> Report {
         }
         push_finding(&mut report, entry);
     }
+    let outcome = if report.truncated {
+        CheckOutcome::Incomplete
+    } else if !report.findings.is_empty() {
+        CheckOutcome::Finding
+    } else {
+        CheckOutcome::Clear
+    };
+    push_status(&mut report, outcome);
     report
+}
+
+fn push_status(report: &mut Report, outcome: CheckOutcome) {
+    let summary = match outcome {
+        CheckOutcome::Clear => "No non-default Hosts mappings were found.",
+        CheckOutcome::Finding => "Custom Hosts mappings were found; review the listed entries.",
+        CheckOutcome::Incomplete => {
+            "Hosts-file coverage is incomplete; see scan notes and retained mappings."
+        }
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Network Settings",
+        check: "Hosts-file mappings",
+        outcome,
+        summary,
+    });
 }
 
 fn is_default_mapping(ip: &str, hosts: &[&str]) -> bool {
