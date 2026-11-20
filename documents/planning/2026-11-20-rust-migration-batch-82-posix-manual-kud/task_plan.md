@@ -4,10 +4,10 @@
 Record user-triggered “Run now” Kudu scans as manual in scan history on Windows and POSIX while preserving scheduled-run history and old trigger deserialization.
 
 ## Next Step
-Commit the focused change and push it to the already-authorized project remote, then verify the remote ref and clean worktree.
+Continue with the next verified Rust migration gap; the project-wide migration remains open.
 
 ## Current Phase
-Phase 4
+Phase 5
 
 ## Phases
 
@@ -35,8 +35,9 @@ Phase 4
 
 ### Phase 5: Delivery
 - [x] Update demand and migration logger
-- [ ] Commit and push this focused batch
-- **Status:** pending
+- [x] Commit and push this focused batch
+- [x] Verify `main == origin/main` and a clean worktree
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
