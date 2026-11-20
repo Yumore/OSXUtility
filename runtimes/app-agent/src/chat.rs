@@ -73,6 +73,7 @@ impl Drop for ExtensionRenderWorkerPermit {
 pub enum ChatRole {
     User,
     Assistant,
+    Tool,
     Extension,
 }
 
@@ -83,6 +84,25 @@ pub struct ChatMessage {
     pub thinking: String,
     pub images: Vec<ai::types::ImageContent>,
     pub extension_render: Option<ChatExtensionRenderRequest>,
+    pub tool_execution: Option<ChatToolExecution>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatToolExecutionStatus {
+    Running,
+    Completed,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatToolExecution {
+    pub call_id: String,
+    pub name: String,
+    pub arguments: String,
+    pub output: String,
+    pub images: Vec<ai::types::ImageContent>,
+    pub output_markdown: bool,
+    pub status: ChatToolExecutionStatus,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -367,6 +387,7 @@ pub enum ChatFailure {
 pub enum ChatEvent {
     Ready {
         history: Vec<ChatMessage>,
+        tool_outputs_expanded: bool,
         model: ai::Model,
         models: Vec<ai::Model>,
         session_id: String,
@@ -390,6 +411,8 @@ pub enum ChatEvent {
     },
     ThinkingLevelChanged(ai::types::ThinkingLevel),
     ThinkingVisibilityOverrideChanged(Result<Option<bool>, ChatFailure>),
+    ToolOutputsExpanded(Result<bool, ChatFailure>),
+    ToolExecutionUpdated(ChatToolExecution),
     QueueUpdated(Vec<ChatQueuedMessage>),
     QueueRestored(Result<Vec<ChatQueueRestoreMessage>, ChatFailure>),
     QueueAccepted {
@@ -415,6 +438,7 @@ pub enum ChatEvent {
     },
     SessionForked {
         history: Vec<ChatMessage>,
+        tool_outputs_expanded: bool,
         model: ai::Model,
         models: Vec<ai::Model>,
         session_id: String,
@@ -542,6 +566,7 @@ enum ChatCommand {
     SetModel(ai::Model),
     SetThinkingLevel(ai::types::ThinkingLevel),
     SetThinkingVisibilityOverride(Option<bool>),
+    SetToolOutputsExpanded(bool),
     Steer(String, Vec<ai::types::ImageContent>),
     FollowUp(String, Vec<ai::types::ImageContent>),
     ClearQueue,
@@ -728,6 +753,12 @@ impl ChatClient {
     pub fn set_thinking_visibility_override(&self, hide: Option<bool>) -> bool {
         self.commands
             .send(ChatCommand::SetThinkingVisibilityOverride(hide))
+            .is_ok()
+    }
+
+    pub fn set_tool_outputs_expanded(&self, expanded: bool) -> bool {
+        self.commands
+            .send(ChatCommand::SetToolOutputsExpanded(expanded))
             .is_ok()
     }
 
@@ -1990,6 +2021,51 @@ async fn set_thinking_visibility_override(
     }
 }
 
+async fn set_tool_outputs_expanded(
+    session: &cli::agent_session::AgentSession,
+    expanded: bool,
+) -> Result<bool, ChatFailure> {
+    session
+        .set_value("display.tool_outputs_expanded", serde_json::json!(expanded))
+        .await
+        .map(|()| expanded)
+        .map_err(|_| ChatFailure::Runtime)
+}
+
+fn chat_tool_execution(
+    call_id: String,
+    name: String,
+    arguments: String,
+    content: Vec<ai::types::Content>,
+    output_markdown: bool,
+    status: ChatToolExecutionStatus,
+) -> ChatToolExecution {
+    let raw_output = ai::types::Content::text_only(&content, "\n");
+    let output = crate::tui::ansi::strip_ansi(&raw_output)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\t', "    ")
+        .chars()
+        .filter(|character| *character == '\n' || !character.is_control())
+        .collect();
+    let images = content
+        .into_iter()
+        .filter_map(|block| match block {
+            ai::types::Content::Image(image) => Some(image),
+            _ => None,
+        })
+        .collect();
+    ChatToolExecution {
+        call_id,
+        name,
+        arguments,
+        output,
+        images,
+        output_markdown,
+        status,
+    }
+}
+
 async fn run_chat(
     mut commands: async_mpsc::UnboundedReceiver<ChatCommand>,
     events: mpsc::Sender<ChatEvent>,
@@ -2187,6 +2263,13 @@ async fn run_chat(
         .ok()
         .flatten()
         .and_then(|value| value.as_bool());
+    let tool_outputs_expanded = session
+        .value("display.tool_outputs_expanded")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
     let session_name = session.harness().get_name().await.ok().flatten();
     let sessions = list_sessions(&cwd, &session_root).await.unwrap_or_default();
     let usage = session.usage_stats().await.ok().map(usage_from_stats);
@@ -2206,6 +2289,7 @@ async fn run_chat(
     if events
         .send(ChatEvent::Ready {
             history,
+            tool_outputs_expanded,
             model,
             models,
             session_id,
@@ -2416,6 +2500,10 @@ async fn run_chat(
                         let result = set_thinking_visibility_override(&session, hide).await;
                         let _ = events.send(ChatEvent::ThinkingVisibilityOverrideChanged(result));
                     }
+                    Some(ChatCommand::SetToolOutputsExpanded(expanded)) => {
+                        let result = set_tool_outputs_expanded(&session, expanded).await;
+                        let _ = events.send(ChatEvent::ToolOutputsExpanded(result));
+                    }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
                     }
@@ -2523,6 +2611,84 @@ async fn run_chat(
                             .join("\n\n");
                         let _ = events.send(ChatEvent::Streaming { text, thinking });
                     }
+                    Ok(agent::AgentEvent::ToolExecutionStart {
+                        tool_call_id,
+                        tool_name,
+                        args,
+                    }) => {
+                        let arguments = serde_json::to_string(&args).unwrap_or_else(|_| "{}".into());
+                        let _ = events.send(ChatEvent::ToolExecutionUpdated(ChatToolExecution {
+                            call_id: tool_call_id,
+                            name: tool_name,
+                            arguments,
+                            output: String::new(),
+                            images: Vec::new(),
+                            output_markdown: false,
+                            status: ChatToolExecutionStatus::Running,
+                        }));
+                    }
+                    Ok(agent::AgentEvent::ToolExecutionUpdate {
+                        tool_call_id,
+                        tool_name,
+                        args,
+                        partial_result,
+                    }) => {
+                        let content = partial_result
+                            .content
+                            .iter()
+                            .cloned()
+                            .map(|block| match block {
+                                agent::TextContentOrImage::Text(text) => {
+                                    ai::types::Content::Text(text)
+                                }
+                                agent::TextContentOrImage::Image(image) => {
+                                    ai::types::Content::Image(image)
+                                }
+                            })
+                            .collect();
+                        let arguments = serde_json::to_string(&args).unwrap_or_else(|_| "{}".into());
+                        let output_markdown = partial_result
+                            .details
+                            .get("markdown")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false);
+                        let execution = chat_tool_execution(
+                            tool_call_id,
+                            tool_name,
+                            arguments,
+                            content,
+                            output_markdown,
+                            ChatToolExecutionStatus::Running,
+                        );
+                        let _ = events.send(ChatEvent::ToolExecutionUpdated(execution));
+                    }
+                    Ok(agent::AgentEvent::ToolExecutionEnd {
+                        tool_call_id,
+                        tool_name,
+                        result,
+                        is_error,
+                    }) => {
+                        let status = if is_error {
+                            ChatToolExecutionStatus::Failed
+                        } else {
+                            ChatToolExecutionStatus::Completed
+                        };
+                        let arguments = "{}".to_owned();
+                        let output_markdown = result
+                            .details
+                            .get("markdown")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false);
+                        let execution = chat_tool_execution(
+                            tool_call_id,
+                            tool_name,
+                            arguments,
+                            result.into_content(),
+                            output_markdown,
+                            status,
+                        );
+                        let _ = events.send(ChatEvent::ToolExecutionUpdated(execution));
+                    }
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => {
                         let _ = events.send(ChatEvent::Failed(ChatFailure::Runtime));
@@ -2563,6 +2729,10 @@ async fn run_chat(
                             requests,
                             events.clone(),
                         );
+                    }
+                    Some(ChatCommand::SetToolOutputsExpanded(expanded)) => {
+                        let result = set_tool_outputs_expanded(&session, expanded).await;
+                        let _ = events.send(ChatEvent::ToolOutputsExpanded(result));
                     }
                     Some(ChatCommand::InspectDurableStatus(request_id)) => {
                         start_durable_status_query(session.harness(), &events, request_id).await;
@@ -2962,6 +3132,10 @@ async fn run_chat(
                         let result = set_thinking_visibility_override(&session, hide).await;
                         let _ = events.send(ChatEvent::ThinkingVisibilityOverrideChanged(result));
                     }
+                    Some(ChatCommand::SetToolOutputsExpanded(expanded)) => {
+                        let result = set_tool_outputs_expanded(&session, expanded).await;
+                        let _ = events.send(ChatEvent::ToolOutputsExpanded(result));
+                    }
                     Some(ChatCommand::Steer(text, images)) => {
                         submit_queue_message(&session, &events, ChatQueueKind::Steering, text, images).await;
                     }
@@ -3258,6 +3432,13 @@ async fn run_chat(
                                     .ok()
                                     .flatten()
                                     .and_then(|value| value.as_bool());
+                                let tool_outputs_expanded = forked_session
+                                    .value("display.tool_outputs_expanded")
+                                    .await
+                                    .ok()
+                                    .flatten()
+                                    .and_then(|value| value.as_bool())
+                                    .unwrap_or(false);
                                 let queued_messages =
                                     queue_snapshot(&forked_session).await.unwrap_or_default();
                                 let resources = match forked_session.harness().get_resources().await {
@@ -3291,6 +3472,7 @@ async fn run_chat(
                                 let _ = events.send(ChatEvent::ExtensionDialogClosed);
                                 let _ = events.send(ChatEvent::SessionForked {
                                     history,
+                                    tool_outputs_expanded,
                                     model,
                                     models,
                                     session_id,
@@ -4295,6 +4477,7 @@ fn history_from_entries(
         current = entry.base().parent_id.clone();
         path.push(id);
     }
+    let mut tool_call_arguments = HashMap::<String, String>::new();
     path.into_iter()
         .rev()
         .filter_map(|id| by_id.remove(&id))
@@ -4323,9 +4506,17 @@ fn history_from_entries(
                             thinking: String::new(),
                             images,
                             extension_render: None,
+                            tool_execution: None,
                         })
                     }
                     agent::message::AgentMessage::Assistant(message) => {
+                        for block in &message.content {
+                            if let ai::types::Content::ToolCall(tool_call) = block {
+                                let arguments = serde_json::to_string(&tool_call.arguments)
+                                    .unwrap_or_else(|_| "{}".to_owned());
+                                tool_call_arguments.insert(tool_call.id.clone(), arguments);
+                            }
+                        }
                         let text = ai::types::Content::text_only(&message.content, "\n");
                         let thinking = message
                             .content
@@ -4357,6 +4548,7 @@ fn history_from_entries(
                                 text,
                                 thinking,
                                 images,
+                                tool_execution: None,
                             },
                         )
                     }
@@ -4372,6 +4564,7 @@ fn history_from_entries(
                             text,
                             thinking: String::new(),
                             images: Vec::new(),
+                            tool_execution: None,
                             extension_render: Some(ChatExtensionRenderRequest {
                                 key: format!("{entry_id}:message"),
                                 kind: ChatExtensionRenderKind::Message,
@@ -4379,7 +4572,38 @@ fn history_from_entries(
                             }),
                         })
                     }
-                    agent::message::AgentMessage::ToolResult(_) => None,
+                    agent::message::AgentMessage::ToolResult(message) => {
+                        let arguments = tool_call_arguments
+                            .remove(&message.tool_call_id)
+                            .unwrap_or_else(|| "{}".to_owned());
+                        let status = if message.is_error {
+                            ChatToolExecutionStatus::Failed
+                        } else {
+                            ChatToolExecutionStatus::Completed
+                        };
+                        let output_markdown = message
+                            .details
+                            .as_ref()
+                            .and_then(|details| details.get("markdown"))
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false);
+                        let tool_execution = chat_tool_execution(
+                            message.tool_call_id,
+                            message.tool_name,
+                            arguments,
+                            message.content,
+                            output_markdown,
+                            status,
+                        );
+                        Some(ChatMessage {
+                            role: ChatRole::Tool,
+                            text: String::new(),
+                            thinking: String::new(),
+                            images: Vec::new(),
+                            extension_render: None,
+                            tool_execution: Some(tool_execution),
+                        })
+                    }
                 },
                 crate::harness::session::types::Entry::Custom(entry)
                     if !matches!(
@@ -4398,6 +4622,7 @@ fn history_from_entries(
                         text,
                         thinking: String::new(),
                         images: Vec::new(),
+                        tool_execution: None,
                         extension_render: Some(ChatExtensionRenderRequest {
                             key: format!("{entry_id}:entry"),
                             kind: ChatExtensionRenderKind::Entry,

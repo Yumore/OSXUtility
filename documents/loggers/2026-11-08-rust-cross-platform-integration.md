@@ -980,3 +980,10 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Source-family inventory: Rust 770, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support/packaging files and are not a migration percentage.
 - Focused rustfmt checks, `git diff --check`, independent review, and locked/offline macOS host Cargo check passed. No tests, GUI/runtime, Windows target, or Linux target checks were run; only the macOS Rust target is installed. No legacy source was removed.
 - Kudu POSIX manual cleanup is closed as a feature-parity gap. Remaining migration gates include pi-rust feature parity, Android CleanAD executable recipe coverage and device evidence, Cleaner Plus workflows, Windows/Linux validation, and project-wide legacy reachability review. Details: `documents/planning/2026-11-20-rust-migration-batch-85-posix-kudu-manual/`.
+
+## 2026-11-20 Batch 87 Rust migration status
+
+- Added persisted and live pi-rust tool-result cards to the Rust Material transcript, including status, arguments, sanitized output/images, per-session expansion state, and the configurable global expand shortcut.
+- Source inventory is unchanged because this batch edits existing Rust files: Rust 770, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support/packaging files and are not a migration percentage.
+- Remaining migration gates include specialized pi-rust TUI tool panels, Android CleanAD executable recipe coverage/device evidence, Cleaner Plus workflows, Windows/Linux target/runtime validation, and project-wide legacy-source reachability review. No legacy source was removed.
+- Focused formatting, `git diff --check`, independent review, planning validation, and locked offline macOS host Cargo check passed. No tests or GUI/runtime verification were run. Details: `documents/planning/2026-11-20-rust-migration-batch-87-pi-tool-output/`.

@@ -1,5 +1,7 @@
 use crate::language::{self, Language};
-use app_agent::{ChatEvent, ChatFailure, ChatMessage, ChatRole};
+use app_agent::{
+    ChatEvent, ChatFailure, ChatMessage, ChatRole, ChatToolExecution, ChatToolExecutionStatus,
+};
 use app_material::ThemeMode;
 use eframe::egui::{self, RichText};
 use std::collections::{BTreeSet, HashMap};
@@ -85,6 +87,21 @@ fn safe_external_editor_detail(detail: &str) -> String {
     } else {
         sanitized
     }
+}
+
+fn tool_output_preview(output: &str) -> String {
+    let mut characters = output.chars().map(|character| {
+        if character.is_control() {
+            ' '
+        } else {
+            character
+        }
+    });
+    let mut preview = characters.by_ref().take(180).collect::<String>();
+    if characters.next().is_some() {
+        preview.push('…');
+    }
+    preview
 }
 
 fn standard_base64_decoded_len(value: &str) -> Option<usize> {
@@ -807,6 +824,8 @@ pub(crate) struct AgentChatPanel {
     theme_choice_requested: Option<crate::theme_choice::ThemeChoice>,
     thinking_picker_requested: bool,
     thinking_blocks_visible: bool,
+    tool_outputs_expanded: bool,
+    tool_outputs_expansion_pending: Option<bool>,
     thinking_visibility_scope: Option<(Option<PathBuf>, bool)>,
     session_hide_thinking: Option<bool>,
     thinking_visibility_override_pending: bool,
@@ -1319,6 +1338,7 @@ impl AgentChatPanel {
             let rendered_messages = &self.rendered_messages;
             let rendered_thinking_messages = &self.rendered_thinking_messages;
             let thinking_blocks_visible = self.effective_thinking_blocks_visible();
+            let tool_outputs_expanded = self.tool_outputs_expanded;
             let current_session_id = self.current_session_id.as_deref();
             let extension_render_results = &self.extension_render_results;
             let streaming_index = self.streaming_index;
@@ -1392,17 +1412,77 @@ impl AgentChatPanel {
                             let role_key = match message.role {
                                 ChatRole::User => "agent_chat_user",
                                 ChatRole::Assistant => "agent_chat_assistant",
+                                ChatRole::Tool => "agent_chat_tool_output",
                                 ChatRole::Extension => "agent_chat_extension",
                             };
                             ui.label(RichText::new(language::text(language, role_key)).strong());
                             ui.add_space(4.0);
+                            let displayed_images = if let Some(execution) = &message.tool_execution
+                            {
+                                if tool_outputs_expanded {
+                                    execution.images.as_slice()
+                                } else {
+                                    &[]
+                                }
+                            } else {
+                                message.images.as_slice()
+                            };
                             let extension_result =
                                 message.extension_render.as_ref().and_then(|request| {
                                     let key =
                                         extension_render_key(current_session_id, &request.key);
                                     extension_render_results.get(&key)
                                 });
-                            if message.role == ChatRole::Extension {
+                            if let Some(execution) = &message.tool_execution {
+                                let status_key = match execution.status {
+                                    ChatToolExecutionStatus::Running => "agent_chat_tool_running",
+                                    ChatToolExecutionStatus::Completed => {
+                                        "agent_chat_tool_completed"
+                                    }
+                                    ChatToolExecutionStatus::Failed => "agent_chat_tool_failed",
+                                };
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(&execution.name).strong());
+                                    ui.weak(language::text(language, status_key));
+                                });
+                                if tool_outputs_expanded {
+                                    if !execution.arguments.is_empty()
+                                        && execution.arguments != "{}"
+                                    {
+                                        ui.weak(language::text(
+                                            language,
+                                            "agent_chat_tool_arguments",
+                                        ));
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&execution.arguments).monospace(),
+                                            )
+                                            .selectable(true),
+                                        );
+                                    }
+                                    if !execution.output.is_empty() {
+                                        ui.weak(language::text(
+                                            language,
+                                            "agent_chat_tool_output_label",
+                                        ));
+                                        if execution.output_markdown {
+                                            rendered.show_selectable(ui, language);
+                                        } else {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(&execution.output).monospace(),
+                                                )
+                                                .selectable(true),
+                                            );
+                                        }
+                                    }
+                                } else {
+                                    let preview = tool_output_preview(&execution.output);
+                                    if !preview.is_empty() {
+                                        ui.add(egui::Label::new(preview).selectable(true));
+                                    }
+                                }
+                            } else if message.role == ChatRole::Extension {
                                 if let Some(result) =
                                     extension_result.filter(|result| !result.markdown)
                                 {
@@ -1426,13 +1506,13 @@ impl AgentChatPanel {
                                     thinking.show_selectable(ui, language);
                                 }
                             }
-                            if !message.images.is_empty() {
+                            if !displayed_images.is_empty() {
                                 ui.weak(
                                     language::text(language, "agent_chat_image_count")
-                                        .replace("{count}", &message.images.len().to_string()),
+                                        .replace("{count}", &displayed_images.len().to_string()),
                                 );
                                 if image_previews_visible && streaming_index != Some(index) {
-                                    for image in &message.images {
+                                    for image in displayed_images {
                                         image_preview_cache.show(
                                             ui,
                                             ImagePreviewSource::Base64 {
@@ -1593,6 +1673,28 @@ impl AgentChatPanel {
                 });
             if thinking_toggle_requested {
                 self.toggle_session_thinking_visibility();
+            }
+            let tool_outputs_expand_requested = chat_shortcut_overlays_closed
+                && !self.model_picker_requested
+                && !self.thinking_picker_requested
+                && self.tool_outputs_expansion_pending.is_none()
+                && self.chat_key_bindings.as_ref().is_some_and(|bindings| {
+                    ui.input_mut(|input| bindings.consume_tool_outputs_expand(input))
+                });
+            if tool_outputs_expand_requested {
+                let expanded = !self.tool_outputs_expanded;
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.set_tool_outputs_expanded(expanded))
+                {
+                    self.tool_outputs_expanded = expanded;
+                    self.tool_outputs_expansion_pending = Some(expanded);
+                    self.error = None;
+                } else {
+                    self.command_notice = Some("agent_chat_tool_output_save_failed");
+                    self.error = Some(ChatFailure::Runtime);
+                }
             }
             let follow_up_shortcut_requested = composer_enabled
                 && composer_focused
@@ -4404,6 +4506,9 @@ impl AgentChatPanel {
                 let copy = bindings
                     .message_copy_label()
                     .unwrap_or_else(|| disabled.to_owned());
+                let tool_outputs_expand = bindings
+                    .tool_outputs_expand_label()
+                    .unwrap_or_else(|| disabled.to_owned());
                 let model_cycle_hint =
                     language::text(language, "agent_chat_model_cycle_shortcut_hint")
                         .replace("{forward}", &forward)
@@ -4431,8 +4536,11 @@ impl AgentChatPanel {
                         .replace("{dequeue}", &dequeue);
                 let copy_hint = language::text(language, "agent_chat_message_copy_shortcut_hint")
                     .replace("{copy}", &copy);
+                let tool_outputs_hint =
+                    language::text(language, "agent_chat_tool_output_shortcut_hint")
+                        .replace("{expand}", &tool_outputs_expand);
                 let markdown = format!(
-                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
+                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
@@ -4445,7 +4553,8 @@ impl AgentChatPanel {
                     external_editor_hint,
                     follow_up_hint,
                     dequeue_hint,
-                    copy_hint
+                    copy_hint,
+                    tool_outputs_hint
                 );
                 let mut rendered = MarkdownMessage::new();
                 rendered.set_content(&markdown);
@@ -5876,6 +5985,7 @@ impl AgentChatPanel {
             match received {
                 Ok(ChatEvent::Ready {
                     history,
+                    tool_outputs_expanded,
                     model,
                     models,
                     session_id,
@@ -5923,6 +6033,8 @@ impl AgentChatPanel {
                     self.extension_command_markdown = None;
                     self.reset_prompt_history_navigation();
                     self.messages = history;
+                    self.tool_outputs_expanded = tool_outputs_expanded;
+                    self.tool_outputs_expansion_pending = None;
                     self.show_latest_transcript();
                     self.model = Some(model);
                     self.available_models = models;
@@ -5988,6 +6100,22 @@ impl AgentChatPanel {
                         }
                         Err(error) => self.error = Some(error),
                     }
+                }
+                Ok(ChatEvent::ToolOutputsExpanded(result)) => {
+                    match result {
+                        Ok(expanded) => {
+                            self.tool_outputs_expanded = expanded;
+                            self.error = None;
+                        }
+                        Err(error) => {
+                            if let Some(requested) = self.tool_outputs_expansion_pending {
+                                self.tool_outputs_expanded = !requested;
+                            }
+                            self.command_notice = Some("agent_chat_tool_output_save_failed");
+                            self.error = Some(error);
+                        }
+                    }
+                    self.tool_outputs_expansion_pending = None;
                 }
                 Ok(ChatEvent::QueueUpdated(messages)) => {
                     self.queued_messages = messages;
@@ -6405,6 +6533,7 @@ impl AgentChatPanel {
                 }
                 Ok(ChatEvent::SessionForked {
                     history,
+                    tool_outputs_expanded,
                     model,
                     models,
                     session_id,
@@ -6427,6 +6556,8 @@ impl AgentChatPanel {
                     self.usage_details_open_requested = false;
                     self.reset_prompt_history_navigation();
                     self.messages = history;
+                    self.tool_outputs_expanded = tool_outputs_expanded;
+                    self.tool_outputs_expansion_pending = None;
                     self.show_latest_transcript();
                     self.clear_durable_views();
                     self.clear_usage_details();
@@ -6521,6 +6652,47 @@ impl AgentChatPanel {
                             message.text = text;
                             message.thinking = thinking;
                         }
+                    }
+                }
+                Ok(ChatEvent::ToolExecutionUpdated(execution)) => {
+                    if let Some(message) = self.messages.iter_mut().find(|message| {
+                        message
+                            .tool_execution
+                            .as_ref()
+                            .is_some_and(|current| current.call_id == execution.call_id)
+                    }) {
+                        let mut execution = execution;
+                        if let Some(current) = &mut message.tool_execution {
+                            if execution.arguments == "{}" {
+                                execution.arguments.clone_from(&current.arguments);
+                            }
+                            if current.output_markdown {
+                                execution.output_markdown = true;
+                            }
+                            if current.name == "bash" && execution.name == "bash" {
+                                if execution.status == ChatToolExecutionStatus::Running {
+                                    current.output.push_str(&execution.output);
+                                    current.images.extend(execution.images);
+                                } else if current.output.is_empty() {
+                                    current.output = execution.output;
+                                    current.images = execution.images;
+                                }
+                                current.arguments = execution.arguments;
+                                current.output_markdown = execution.output_markdown;
+                                current.status = execution.status;
+                            } else {
+                                if execution.status == ChatToolExecutionStatus::Running
+                                    && execution.output.is_empty()
+                                    && execution.images.is_empty()
+                                {
+                                    execution.output.clone_from(&current.output);
+                                    execution.images.clone_from(&current.images);
+                                }
+                                *current = execution;
+                            }
+                        }
+                    } else {
+                        self.insert_tool_execution(execution);
                     }
                 }
                 Ok(ChatEvent::Finished {
@@ -6686,18 +6858,26 @@ impl AgentChatPanel {
             .zip(&mut self.rendered_thinking_messages)
             .enumerate()
         {
-            let rendered_text = message
-                .extension_render
-                .as_ref()
-                .and_then(|request| {
-                    let key =
-                        extension_render_key(self.current_session_id.as_deref(), &request.key);
-                    self.extension_render_results
-                        .get(&key)
-                        .filter(|result| result.markdown)
-                        .map(|result| result.text.as_str())
-                })
-                .unwrap_or(&message.text);
+            let rendered_text = if let Some(execution) = &message.tool_execution {
+                if self.tool_outputs_expanded {
+                    execution.output.as_str()
+                } else {
+                    ""
+                }
+            } else {
+                message
+                    .extension_render
+                    .as_ref()
+                    .and_then(|request| {
+                        let key =
+                            extension_render_key(self.current_session_id.as_deref(), &request.key);
+                        self.extension_render_results
+                            .get(&key)
+                            .filter(|result| result.markdown)
+                            .map(|result| result.text.as_str())
+                    })
+                    .unwrap_or(&message.text)
+            };
             rendered.set_content_with_link_scan(rendered_text, streaming_index != Some(index));
             thinking_rendered
                 .set_content_with_link_scan(&message.thinking, streaming_index != Some(index));
@@ -6806,6 +6986,7 @@ impl AgentChatPanel {
                 thinking: String::new(),
                 images,
                 extension_render: None,
+                tool_execution: None,
             });
             self.messages.push(ChatMessage {
                 role: ChatRole::Assistant,
@@ -6813,6 +6994,7 @@ impl AgentChatPanel {
                 thinking: String::new(),
                 images: Vec::new(),
                 extension_render: None,
+                tool_execution: None,
             });
             self.show_latest_transcript();
             self.streaming_index = Some(self.messages.len() - 1);
@@ -6833,6 +7015,71 @@ impl AgentChatPanel {
     fn show_latest_transcript(&mut self) {
         self.transcript_history_page = 0;
         self.transcript_scroll_to_latest = true;
+    }
+
+    fn insert_tool_execution(&mut self, execution: ChatToolExecution) {
+        let Some(streaming_index) = self.streaming_index else {
+            self.messages.push(ChatMessage {
+                role: ChatRole::Tool,
+                text: String::new(),
+                thinking: String::new(),
+                images: Vec::new(),
+                extension_render: None,
+                tool_execution: Some(execution),
+            });
+            self.show_latest_transcript();
+            return;
+        };
+        let Some(streaming_message) = self.messages.get(streaming_index) else {
+            self.streaming_index = None;
+            self.messages.push(ChatMessage {
+                role: ChatRole::Tool,
+                text: String::new(),
+                thinking: String::new(),
+                images: Vec::new(),
+                extension_render: None,
+                tool_execution: Some(execution),
+            });
+            self.show_latest_transcript();
+            return;
+        };
+        let empty_streaming_placeholder = streaming_message.role == ChatRole::Assistant
+            && streaming_message.text.is_empty()
+            && streaming_message.thinking.is_empty()
+            && streaming_message.images.is_empty();
+        if empty_streaming_placeholder {
+            self.messages.remove(streaming_index);
+        }
+        let tool_index = if empty_streaming_placeholder {
+            streaming_index
+        } else {
+            streaming_index.saturating_add(1).min(self.messages.len())
+        };
+        self.messages.insert(
+            tool_index,
+            ChatMessage {
+                role: ChatRole::Tool,
+                text: String::new(),
+                thinking: String::new(),
+                images: Vec::new(),
+                extension_render: None,
+                tool_execution: Some(execution),
+            },
+        );
+        let assistant_index = tool_index.saturating_add(1).min(self.messages.len());
+        self.messages.insert(
+            assistant_index,
+            ChatMessage {
+                role: ChatRole::Assistant,
+                text: String::new(),
+                thinking: String::new(),
+                images: Vec::new(),
+                extension_render: None,
+                tool_execution: None,
+            },
+        );
+        self.streaming_index = Some(assistant_index);
+        self.show_latest_transcript();
     }
 
     fn navigate_transcript_history(
@@ -6961,6 +7208,7 @@ impl AgentChatPanel {
                 thinking: String::new(),
                 images: Vec::new(),
                 extension_render: None,
+                tool_execution: None,
             });
             self.show_latest_transcript();
             self.streaming_index = Some(self.messages.len() - 1);

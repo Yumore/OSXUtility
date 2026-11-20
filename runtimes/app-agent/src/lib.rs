@@ -39,7 +39,8 @@ pub use chat::{
     ChatExtensionPetStatus, ChatExtensionTheme, ChatFailure, ChatMessage, ChatPromptTemplate,
     ChatQueueKind, ChatQueueRestoreMessage, ChatQueuedMessage, ChatResourceReloadResult,
     ChatResources, ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill, ChatStartupOptions,
-    ChatToolState, ChatTreeTarget, ChatUsage, ChatUsageDetails,
+    ChatToolExecution, ChatToolExecutionStatus, ChatToolState, ChatTreeTarget, ChatUsage,
+    ChatUsageDetails,
 };
 pub use native_extension::NativeExtension;
 pub use native_extension_packages::{

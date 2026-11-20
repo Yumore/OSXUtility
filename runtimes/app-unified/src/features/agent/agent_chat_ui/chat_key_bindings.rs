@@ -15,6 +15,7 @@ pub(super) struct ChatKeyBindings {
     message_follow_up: Vec<KeyboardShortcut>,
     message_dequeue: Vec<KeyboardShortcut>,
     message_copy: Vec<KeyboardShortcut>,
+    tool_outputs_expand: Vec<KeyboardShortcut>,
 }
 
 impl ChatKeyBindings {
@@ -61,6 +62,10 @@ impl ChatKeyBindings {
         );
         bindings.message_copy =
             apply_override(overrides.get("app.message.copy"), bindings.message_copy);
+        bindings.tool_outputs_expand = apply_override(
+            overrides.get("app.tools.expand"),
+            bindings.tool_outputs_expand,
+        );
         bindings
     }
 
@@ -160,6 +165,7 @@ impl ChatKeyBindings {
             &self.external_editor,
             &self.message_follow_up,
             &self.message_dequeue,
+            &self.tool_outputs_expand,
         ]
         .iter()
         .any(|shortcuts| shortcuts_match(input, shortcuts))
@@ -167,6 +173,14 @@ impl ChatKeyBindings {
 
     pub(super) fn message_copy_label(&self) -> Option<String> {
         format_shortcuts(&self.message_copy)
+    }
+
+    pub(super) fn consume_tool_outputs_expand(&self, input: &mut egui::InputState) -> bool {
+        consume_shortcuts(input, &self.tool_outputs_expand)
+    }
+
+    pub(super) fn tool_outputs_expand_label(&self) -> Option<String> {
+        format_shortcuts(&self.tool_outputs_expand)
     }
 
     pub(super) fn consume_paste_event(&self, input: &mut egui::InputState) -> Option<String> {
@@ -219,6 +233,7 @@ impl Default for ChatKeyBindings {
                 vec![KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp)]
             },
             message_copy: vec![KeyboardShortcut::new(Modifiers::CTRL, Key::X)],
+            tool_outputs_expand: vec![KeyboardShortcut::new(Modifiers::CTRL, Key::O)],
         }
     }
 }
