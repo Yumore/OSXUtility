@@ -2022,3 +2022,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Section 19 的 Rust CLI 现为 `/var/root/.ssh/authorized_keys` 与 `$HOME/.ssh/authorized_keys` 提供 CLEAR、REVIEW 或 INCOMPLETE。缺失路径为预期状态；HOME 缺失/为空、路径查询或有效 UID 可读检查失败、非普通文件、打开/读取错误、非 UTF-8 内容及超过 1 MiB 均标记覆盖不完整；可读取部分仍参与原有非空非注释行计数。
 - 保留每个命中路径 4 分扣分、隐藏 finding 计数、非阻塞打开、两路径分别计数（即 HOME 为 `/var/root` 时不去重），且不记录 SSH 公钥行、文件路径或名称。状态由 standalone Rust CLI 现有 renderer 展示，不新增 Material/shared export schema 字段。
 - 定向 Rustfmt、`git diff --check`、规划校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；存在既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、SSH key 实际扫描、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-21-rust-migration-batch-114-machunt-ssh-key-status/`。
+
+## 2026-11-21 Batch 115 Machunt 本机账户与 sudoers 覆盖状态
+
+- Section 18 的 Rust CLI 现分别为隐藏登录账户和 sudoers drop-in 检查输出 CLEAR、REVIEW 或 INCOMPLETE。`dscl` 用户列表/属性查询失败、非 UTF-8 输出、未知 UID/shell 属性及扫描上限会标记不完整；仅 `IsHidden` 明确报告 `No such key` 且未返回属性值时按可选标记缺失处理。部分查询中已识别的隐藏账户仍保留原 critical/-30。
+- 非 root 时保留原 medium/-4 权限提示并将 sudoers 范围标记为 INCOMPLETE。root 扫描保留可见非 README 普通文件筛选、`NOPASSWD|ALL *= *\(ALL` 规则表达式及每个命中文件 critical/-30；目录/项/文件错误、UTF-8 不完整及安全上限均有扫描注记。文件以非阻塞方式打开。
+- 不展示管理员组/普通账户列表，不记录账户名、sudoers 路径或规则内容；状态仅由 standalone Rust CLI renderer 显示，不新增 Material/shared export schema 字段。锁定离线 macOS host Cargo check、定向 Rustfmt、`git diff --check` 和规划校验通过；未运行测试、真实 DSCL/sudoers 扫描、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-21-rust-migration-batch-115-machunt-account-sudo-status/`。
