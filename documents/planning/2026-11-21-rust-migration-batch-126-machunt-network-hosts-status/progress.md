@@ -16,6 +16,7 @@
 - Independent review found and fixed a parity gap where nonzero `scutil` commands discarded partial stdout; Rust now retains parseable rows and marks the check INCOMPLETE.
 - Scoped Rustfmt and `git diff --check` pass. Locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passes with existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings.
 - Static check confirms each of the 15 new localization keys occurs once with three locale strings. No tests, actual `/etc/hosts` inspection, `scutil` query, GUI run, or Windows/Linux target validation was performed.
+- Committed B126 as `5c0c9bd343dc8699cb4cd8aa991200543bc654bd`, pushed to `origin/main`, and verified the remote ref matched. The unrelated `release_package.rs` edit remains unstaged.
 
 ### Validation Results
 | Check | Expected | Actual | Status |

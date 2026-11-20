@@ -4,7 +4,7 @@
 Complete Machunt section 9 coverage reporting for Hosts mappings, configured DNS servers, and network proxy settings while preserving the existing read-only scan and findings.
 
 ## Next Step
-Review only B126 files, commit the batch, push under the existing authorization, and verify remote synchronization.
+Continue the remaining project-wide Rust migration in the next batch.
 
 ## Current Phase
 Phase 5: Delivery
@@ -38,9 +38,9 @@ Phase 5: Delivery
 
 ### Phase 5: Delivery
 - [x] Update the migration demand document and planning log
-- [ ] Review only task files and preserve unrelated worktree changes
-- [ ] Commit the batch, push under existing authorization, and verify remote synchronization
-- **Status:** pending
+- [x] Review only task files and preserve unrelated worktree changes
+- [x] Commit the batch, push under existing authorization, and verify remote synchronization
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
