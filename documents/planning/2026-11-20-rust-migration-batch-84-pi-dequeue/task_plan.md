@@ -7,7 +7,7 @@ Map pinned pi-rust `app.message.dequeue` to the egui Material chat: restore queu
 Record the verified implementation and deliver this focused batch; continue the overall migration with the POSIX Kudu manual scan/review/confirm/receipt gap.
 
 ## Current Phase
-Phase 5
+Complete
 
 ## Phases
 
@@ -35,8 +35,8 @@ Phase 5
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit and push the verified batch
-- **Status:** pending
+- [x] Commit and push the verified batch (`8468655b`)
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

@@ -3,7 +3,7 @@
 ## Session: 2026-11-20
 
 ### Current Status
-- **Phase:** 5 - Delivery
+- **Phase:** complete
 - **Started:** 2026-11-20
 
 ### Actions Taken
@@ -24,7 +24,12 @@
 | Tests/UI | No tests requested; UI behavior not exercised | Not run | not run |
 | Windows/Linux target/runtime | Platform behavior validated | Not run on this host | not run |
 
-The Cargo check retained existing Android and Homebrew dead-code warnings and the `block v0.1.6` future-incompatibility warning. The worktree contains the uncommitted Batch 84 implementation and documentation pending its focused commit and push.
+The Cargo check retained existing Android and Homebrew dead-code warnings and the `block v0.1.6` future-incompatibility warning.
+
+### Delivery
+- Committed as `8468655bbe0db6f2d51348f5270ef2c894af132c` (`feat: restore pi queued messages to material draft`).
+- Pushed to `origin/main`; after a fresh fetch, `main` and `origin/main` both resolved to `8468655bbe0db6f2d51348f5270ef2c894af132c` and the worktree was clean.
+- The overall Rust migration remains active. Next audited feature gap: POSIX Kudu manual scan, review, confirm, and cleanup receipt flow.
 
 ### Errors
 | Error | Resolution |

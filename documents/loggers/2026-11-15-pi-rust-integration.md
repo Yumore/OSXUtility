@@ -765,3 +765,4 @@
 - app-agent now returns the complete queued text and image payload only for explicit dequeue; ordinary queue refreshes remain count-only. Empty and failed queue restores have separate UI outcomes.
 - Focused Rust formatting, git diff --check, independent review, and locked offline macOS host cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified passed. Existing Android/Homebrew dead-code and block 0.1.6 future-incompatibility warnings remain. No tests, GUI/keyboard interaction, or Windows/Linux target/runtime validation were performed.
 - Upstream reference: bigfish1913/pi-rust commit 668d7d7b570954715f7781bf22e005ad83d51b2e (MIT), already recorded in LICENSES/third-party/. Details: documents/planning/2026-11-20-rust-migration-batch-84-pi-dequeue/.
+- Batch 84 commit 8468655bbe0db6f2d51348f5270ef2c894af132c is pushed and verified on origin/main.
