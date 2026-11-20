@@ -18,6 +18,7 @@
 - Focused Rustfmt check, `git diff --check`, and locked offline macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android/Homebrew dead-code and `block v0.1.6` future-compatibility warnings remain. No tests or CLI runtime scan were run.
 - Independent review confirmed all six status rows are emitted only from recognized collector branches, command errors/unrecognized output remain `INCOMPLETE`, HTML status strings are escaped, and the existing 2 MiB CLI report cap remains applied. Shared Material exporters and the Bash-compatible JSON adapter were not changed.
 - Renamed generic classifier inputs to `clear_phrases` and `finding_phrases` so Remote Login's safe-off state cannot be confused with enabled controls; repeated formatting and locked offline Cargo checks passed after the change.
+- Committed implementation as `b7c70e60` (`feat: report Machunt posture check outcomes`) and pushed it to `origin/main`. Verified local `HEAD` and `origin/main` both resolve to `b7c70e60f9c6aa2599f55c13bb9885b6cc781947`; only the unrelated pre-existing `release_package.rs` formatting change remains in the worktree.
 
 ### Test Results
 | Test | Expected | Actual | Status |

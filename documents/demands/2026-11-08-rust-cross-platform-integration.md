@@ -1952,5 +1952,5 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Rust `Report` 增加 macOS 专属的结构化检查结果，并为 SIP、FileVault、防火墙、Gatekeeper、Remote Login 和 Remote Management 记录 `CLEAR`、`REVIEW` 或 `INCOMPLETE`。只有命令输出被识别为明确状态时才输出正向结果；失败或未知状态保留为不完整并关联扫描注记。
 - 修正发现的 Remote Login 方向反转：开启 SSH 远程登录现在产生复核发现，关闭时才标为通过，与 Machunt Bash 行为一致。
 - 独立 CLI 文本与 HTML 显示这些检查项；HTML 对状态文本转义并继续遵守 2 MiB 报告上限。共享 Material 导出与 Bash 兼容 JSON 适配器未改变。本批仅覆盖系统防护部分，其他章节的正向状态/叙述尚未迁完，`OSXUtility/Resources/machunt.sh` 和 MIT 声明继续保留。
-- 定向 Rustfmt、`git diff --check` 与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；编译仍有既有 Android/Homebrew dead-code 与 `block v0.1.6` future-compatibility 警告。未运行测试、Machunt 实际扫描、GUI、Windows/Linux 目标编译或运行验证。
+- 定向 Rustfmt、`git diff --check` 与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；编译仍有既有 Android/Homebrew dead-code 与 `block v0.1.6` future-compatibility 警告。未运行测试、Machunt 实际扫描、GUI、Windows/Linux 目标编译或运行验证。实现提交 `b7c70e60` 已推送至 `origin/main`。
 - 父仓库跟踪源码族文件数仍为 Rust 778、JavaScript/TypeScript 552、PowerShell `.ps1/.psm1/.psd1` 218 加 `.ps1xml` 9、Python 3、shell 4、CMD 1、Swift/C# 0。计数不是功能迁移率；整体 Rust parity、其他 Machunt 报告章节和旧语言可达性清理仍未完成。记录见 `documents/planning/2026-11-20-rust-migration-batch-103-machunt-positive-checks/`。
