@@ -19,9 +19,9 @@ use crate::{
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use tokio::sync::mpsc as async_mpsc;
 use tokio::task::JoinHandle;
@@ -56,6 +56,42 @@ const MAX_TODO_TEXT_BYTES: usize = 2 * 1024;
 const MAX_TODO_STATUS_BYTES: usize = 32;
 const MAX_TODO_TOTAL_BYTES: usize = 64 * 1024;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
+static NEXT_CHAT_REGISTRATION_ID: AtomicU64 = AtomicU64::new(1);
+static ACTIVE_CHAT_COMMANDS: OnceLock<Mutex<Vec<(u64, async_mpsc::UnboundedSender<ChatCommand>)>>> =
+    OnceLock::new();
+
+fn register_chat_command_sender(sender: async_mpsc::UnboundedSender<ChatCommand>) -> u64 {
+    let id = NEXT_CHAT_REGISTRATION_ID.fetch_add(1, Ordering::Relaxed);
+    ACTIVE_CHAT_COMMANDS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push((id, sender));
+    id
+}
+
+fn unregister_chat_command_sender(id: u64) {
+    if let Some(active) = ACTIVE_CHAT_COMMANDS.get() {
+        active
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|(registered_id, _)| *registered_id != id);
+    }
+}
+
+pub(crate) fn notify_native_extension_approval_revoked() {
+    let Some(active) = ACTIVE_CHAT_COMMANDS.get() else {
+        return;
+    };
+    let mut active = active
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    active.retain(|(_, sender)| {
+        sender
+            .send(ChatCommand::ReconcileNativeExtensionApprovals)
+            .is_ok()
+    });
+}
 
 struct ExtensionRenderWorkerPermit;
 
@@ -599,6 +635,7 @@ enum ChatCommand {
     InvokeSkill(String, String),
     InvokeTemplate(String, Vec<String>),
     ReloadResources,
+    ReconcileNativeExtensionApprovals,
     InspectDurableStatus(u64),
     LoadDurableRuns {
         request_id: u64,
@@ -644,6 +681,7 @@ pub struct ChatClient {
     events: Receiver<ChatEvent>,
     worker: Option<thread::JoinHandle<()>>,
     oauth_cancel: std::sync::Arc<std::sync::Mutex<Option<tokio_util::sync::CancellationToken>>>,
+    registration_id: u64,
 }
 
 impl ChatClient {
@@ -910,6 +948,7 @@ impl ChatClient {
 
     /// Stops an idle session worker before a reconnect or session switch.
     pub fn shutdown(mut self) {
+        unregister_chat_command_sender(self.registration_id);
         self.cancel_active_oauth();
         let _ = self.commands.send(ChatCommand::Shutdown);
         if let Some(worker) = self.worker.take() {
@@ -920,6 +959,7 @@ impl ChatClient {
 
 impl Drop for ChatClient {
     fn drop(&mut self) {
+        unregister_chat_command_sender(self.registration_id);
         self.cancel_active_oauth();
         let _ = self.commands.send(ChatCommand::Shutdown);
     }
@@ -1920,6 +1960,8 @@ where
             &project_context_paths,
         )?;
     let (command_sender, command_receiver) = async_mpsc::unbounded_channel();
+    let registration_id = register_chat_command_sender(command_sender.clone());
+    let worker_command_sender = command_sender.clone();
     let (event_sender, event_receiver) = mpsc::channel();
     let oauth_cancel = OAuthCancellationSlot::default();
     let worker_oauth_cancel = oauth_cancel.clone();
@@ -1934,6 +1976,7 @@ where
             match runtime {
                 Ok(runtime) => runtime.block_on(run_chat(
                     command_receiver,
+                    worker_command_sender,
                     event_sender.clone(),
                     target,
                     workspace_root,
@@ -1948,14 +1991,21 @@ where
                     let _ = event_sender.send(ChatEvent::Failed(ChatFailure::Runtime));
                 }
             }
-        })
-        .map_err(|_| ChatFailure::Runtime)?;
+        });
+    let worker = match worker {
+        Ok(worker) => worker,
+        Err(_) => {
+            unregister_chat_command_sender(registration_id);
+            return Err(ChatFailure::Runtime);
+        }
+    };
 
     Ok(ChatClient {
         commands: command_sender,
         events: event_receiver,
         worker: Some(worker),
         oauth_cancel,
+        registration_id,
     })
 }
 
@@ -2325,6 +2375,7 @@ fn chat_tool_edit_diff(
 
 async fn run_chat(
     mut commands: async_mpsc::UnboundedReceiver<ChatCommand>,
+    commands_sender: async_mpsc::UnboundedSender<ChatCommand>,
     events: mpsc::Sender<ChatEvent>,
     target: ChatSessionTarget,
     cwd: PathBuf,
@@ -2361,7 +2412,7 @@ async fn run_chat(
             }
         },
     };
-    let approved_extensions = if project_trusted {
+    let mut approved_extensions = if project_trusted {
         app_agent_approved_extensions()
     } else {
         Vec::new()
@@ -2595,6 +2646,7 @@ async fn run_chat(
         std::time::Instant,
     )> = None;
     let mut active_oauth: Option<ActiveOAuth> = None;
+    let mut native_extension_approval_reconciliation_pending = false;
     let mut extension_dialog_poll = tokio::time::interval(std::time::Duration::from_millis(100));
     extension_dialog_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut extension_status_revision = None;
@@ -2603,6 +2655,33 @@ async fn run_chat(
     let mut extension_panels_snapshot = None;
     let mut bash_tool_started_at = HashMap::<String, std::time::Instant>::new();
     loop {
+        if native_extension_approval_reconciliation_pending
+            && active_oauth.is_none()
+            && active_prompt.is_none()
+            && active_extension_command.is_none()
+        {
+            native_extension_approval_reconciliation_pending = false;
+            let mut queued_commands = Vec::new();
+            let mut shutdown_requested = false;
+            while let Ok(command) = commands.try_recv() {
+                match &command {
+                    ChatCommand::ReconcileNativeExtensionApprovals => continue,
+                    ChatCommand::Shutdown => {
+                        shutdown_requested = true;
+                        continue;
+                    }
+                    _ => {}
+                }
+                queued_commands.push(command);
+            }
+            if shutdown_requested {
+                break;
+            }
+            let _ = commands_sender.send(ChatCommand::ReloadResources);
+            for command in queued_commands {
+                let _ = commands_sender.send(command);
+            }
+        }
         if active_oauth.is_some() {
             let mut active = active_oauth.take().expect("active OAuth operation exists");
             tokio::select! {
@@ -2675,6 +2754,14 @@ async fn run_chat(
                     Some(ChatCommand::ReloadResources) => {
                         let _ = events.send(ChatEvent::ResourceReloadRejected);
                         active_oauth = Some(active);
+                    }
+                    Some(ChatCommand::ReconcileNativeExtensionApprovals) => {
+                        native_extension_approval_reconciliation_pending = true;
+                        active.cancel.cancel();
+                        set_oauth_cancellation(&oauth_cancel, None);
+                        let provider = active.provider.clone();
+                        let _ = active.result.await;
+                        let _ = events.send(ChatEvent::OAuthCancelled(provider));
                     }
                     Some(ChatCommand::CancelOAuth) | Some(ChatCommand::Abort) => {
                         active.cancel.cancel();
@@ -2810,6 +2897,11 @@ async fn run_chat(
                     }
                     Some(ChatCommand::ReloadResources) => {
                         let _ = events.send(ChatEvent::ResourceReloadRejected);
+                    }
+                    Some(ChatCommand::ReconcileNativeExtensionApprovals) => {
+                        native_extension_approval_reconciliation_pending = true;
+                        let _ = session.abort().await;
+                        extension_dialog_host.cancel_local_requests();
                     }
                     Some(ChatCommand::EditorChange { chars, empty, from_extension }) => {
                         dispatch_editor_change(&reload_context, chars, empty, from_extension);
@@ -3111,6 +3203,9 @@ async fn run_chat(
                     Some(ChatCommand::ReloadResources) => {
                         let _ = events.send(ChatEvent::ResourceReloadRejected);
                     }
+                    Some(ChatCommand::ReconcileNativeExtensionApprovals) => {
+                        native_extension_approval_reconciliation_pending = true;
+                    }
                     Some(ChatCommand::PrepareShare) => {
                         let _ = events.send(ChatEvent::ShareTranscript(Err(ChatFailure::Runtime)));
                     }
@@ -3191,12 +3286,82 @@ async fn run_chat(
                         );
                     }
                     Some(ChatCommand::ReloadResources) => {
-                        // Reload can execute native plugin registration/lifecycle
-                        // callbacks, so verify the exact approved binaries before
-                        // asking upstream to load them again.
-                        if validate_loaded_extensions(&reload_context, &approved_extensions).is_err() {
+                        let refreshed_approvals = match current_approved_extensions(project_trusted) {
+                            Ok(extensions) => extensions,
+                            Err(()) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+                                if !approved_extensions.is_empty() {
+                                    deactivate_revoked_extension_session(&reload_context);
+                                    break;
+                                }
+                                continue;
+                            }
+                        };
+                        let previous_approvals = approved_extensions.clone();
+                        let approval_set_removed = previous_approvals.iter().any(|previous| {
+                            !refreshed_approvals.iter().any(|current| {
+                                current.path == previous.path && current.sha256 == previous.sha256
+                            })
+                        });
+                        approved_extensions = refreshed_approvals;
+                        configure_reload_extension_args(
+                            &mut reload_context.args,
+                            project_trusted,
+                            &approved_extensions,
+                            &project_skill_paths,
+                            &project_template_paths,
+                        );
+                        // Reload can execute native registration and lifecycle
+                        // callbacks, so verify each exact approved binary just
+                        // before asking pi-rust to replace the live session.
+                        if validate_approved_extension_set(&approved_extensions).is_err() {
                             let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+                            if approval_set_removed {
+                                deactivate_revoked_extension_session(&reload_context);
+                                break;
+                            }
+                            let latest_approvals = match current_approved_extensions(project_trusted) {
+                                Ok(extensions) => extensions,
+                                Err(()) if !previous_approvals.is_empty() => {
+                                    deactivate_revoked_extension_session(&reload_context);
+                                    break;
+                                }
+                                Err(()) => Vec::new(),
+                            };
+                            let removal_during_validation = previous_approvals.iter().any(
+                                |previous| {
+                                    !latest_approvals.iter().any(|current| {
+                                        current.path == previous.path
+                                            && current.sha256 == previous.sha256
+                                    })
+                                },
+                            );
+                            if removal_during_validation {
+                                approved_extensions = latest_approvals;
+                                configure_reload_extension_args(
+                                    &mut reload_context.args,
+                                    project_trusted,
+                                    &approved_extensions,
+                                    &project_skill_paths,
+                                    &project_template_paths,
+                                );
+                                invalidate_revoked_extension_routes(&reload_context);
+                                native_extension_approval_reconciliation_pending = true;
+                                continue;
+                            }
+                            approved_extensions = previous_approvals;
+                            configure_reload_extension_args(
+                                &mut reload_context.args,
+                                project_trusted,
+                                &approved_extensions,
+                                &project_skill_paths,
+                                &project_template_paths,
+                            );
                             continue;
+                        }
+
+                        if approval_set_removed {
+                            invalidate_revoked_extension_routes(&reload_context);
                         }
 
                         let loader_diagnostics = Arc::new(ExtensionDiagnosticBuffer::default());
@@ -3209,11 +3374,17 @@ async fn run_chat(
                         let loader_diagnostics = loader_diagnostics.snapshot();
                         let resolved_project_trust =
                             outcome.project_trusted.unwrap_or(project_trusted);
+                        if outcome.had_errors && approval_set_removed {
+                            deactivate_revoked_extension_session(&reload_context);
+                            let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+                            break;
+                        }
                         if !outcome.had_errors {
                             let refreshed_tools =
                                 match validate_loaded_extensions(&reload_context, &approved_extensions) {
                                     Ok(names) => names,
                                     Err(()) => {
+                                        deactivate_revoked_extension_session(&reload_context);
                                         let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
                                         break;
                                     }
@@ -3334,6 +3505,9 @@ async fn run_chat(
                             oauth_providers: oauth_providers.clone(),
                             result,
                         });
+                    }
+                    Some(ChatCommand::ReconcileNativeExtensionApprovals) => {
+                        native_extension_approval_reconciliation_pending = true;
                     }
                     Some(ChatCommand::InspectDurableStatus(request_id)) => {
                         start_durable_status_query(session.harness(), &events, request_id).await;
@@ -4379,6 +4553,89 @@ fn configure_extension_args(
     args.tools = None;
 }
 
+fn configure_reload_extension_args(
+    args: &mut cli::args::Args,
+    project_trusted: bool,
+    approved_extensions: &[crate::NativeExtension],
+    project_skill_paths: &[PathBuf],
+    project_template_paths: &[PathBuf],
+) {
+    args.no_extensions = true;
+    args.dev_local_only = false;
+    args.extension.clear();
+    args.skill = project_skill_paths.to_vec();
+    args.prompt_template = project_template_paths.to_vec();
+    configure_extension_args(args, project_trusted, approved_extensions);
+}
+
+fn current_approved_extensions(project_trusted: bool) -> Result<Vec<crate::NativeExtension>, ()> {
+    if !project_trusted {
+        return Ok(Vec::new());
+    }
+    crate::installed_native_extensions()
+        .map(|extensions| {
+            extensions
+                .into_iter()
+                .filter(|extension| extension.approved)
+                .collect()
+        })
+        .map_err(|_| ())
+}
+
+fn validate_approved_extension_set(
+    approved_extensions: &[crate::NativeExtension],
+) -> Result<(), ()> {
+    if approved_extensions.is_empty() {
+        return Ok(());
+    }
+    let current_extensions = crate::installed_native_extensions().map_err(|_| ())?;
+    if approved_extensions.iter().any(|expected| {
+        !current_extensions.iter().any(|current| {
+            current.approved && current.path == expected.path && current.sha256 == expected.sha256
+        })
+    }) {
+        return Err(());
+    }
+    Ok(())
+}
+
+fn invalidate_revoked_extension_routes(reload_context: &cli::session::ReloadContext) {
+    let session_guard = reload_context
+        .extension_session
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut bridge_guard = reload_context
+        .action_bridge
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(snapshot) = session_guard.snapshot_arc() {
+        snapshot
+            .active_flag()
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    if let Some(bridge) = bridge_guard.take() {
+        bridge.invalidate();
+    }
+    drop(bridge_guard);
+    drop(session_guard);
+}
+
+fn deactivate_revoked_extension_session(reload_context: &cli::session::ReloadContext) {
+    invalidate_revoked_extension_routes(reload_context);
+    let old_session = {
+        let mut session_guard = reload_context
+            .extension_session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::mem::replace(
+            &mut *session_guard,
+            crate::extensions::ExtensionSession::none(),
+        )
+    };
+    old_session.begin_shutdown();
+    drop(old_session);
+}
+
 fn validate_loaded_extensions(
     reload_context: &cli::session::ReloadContext,
     approved_extensions: &[crate::NativeExtension],
@@ -4404,14 +4661,7 @@ fn validate_extension_session(
     if extension_session.owns_stdio() {
         return Err(());
     }
-    let current_extensions = crate::installed_native_extensions().map_err(|_| ())?;
-    if approved_extensions.iter().any(|expected| {
-        !current_extensions.iter().any(|current| {
-            current.approved && current.path == expected.path && current.sha256 == expected.sha256
-        })
-    }) {
-        return Err(());
-    }
+    validate_approved_extension_set(approved_extensions)?;
     let names = extension_session
         .snapshot()
         .into_iter()

@@ -84,12 +84,17 @@ pub fn set_native_extension_approval(
     }
     let path_key = canonical.to_string_lossy().into_owned();
     let mut approvals = read_approvals()?;
+    let had_approval_entry = approvals.contains_key(&path_key);
     if approved {
         approvals.insert(path_key, current.sha256);
     } else {
         approvals.remove(&path_key);
     }
-    write_approvals(&approvals)
+    write_approvals(&approvals)?;
+    if had_approval_entry && !approved {
+        crate::chat::notify_native_extension_approval_revoked();
+    }
+    Ok(())
 }
 
 pub fn approved_native_extensions() -> Result<Vec<PathBuf>, String> {

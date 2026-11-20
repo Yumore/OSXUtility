@@ -252,14 +252,26 @@ fn revoke_new_extension_approvals(
     name: Option<&str>,
     previous: &BTreeSet<(std::path::PathBuf, String, String)>,
 ) -> Result<(), String> {
-    for extension in crate::installed_native_extensions()?
+    let current_extensions = crate::installed_native_extensions()?
         .into_iter()
-        .filter(|extension| {
-            name.is_none_or(|name| extension.name == name)
-                && !previous.contains(&extension_identity(extension))
-        })
+        .filter(|extension| name.is_none_or(|name| extension.name == name))
+        .collect::<Vec<_>>();
+    let current_paths = current_extensions
+        .iter()
+        .map(|extension| extension.path.clone())
+        .collect::<BTreeSet<_>>();
+    let removed_previous_path = previous
+        .iter()
+        .any(|(path, _, _)| !current_paths.contains(path));
+
+    for extension in current_extensions
+        .into_iter()
+        .filter(|extension| !previous.contains(&extension_identity(extension)))
     {
         crate::set_native_extension_approval(&extension.path, &extension.sha256, false)?;
+    }
+    if removed_previous_path {
+        crate::chat::notify_native_extension_approval_revoked();
     }
     Ok(())
 }
