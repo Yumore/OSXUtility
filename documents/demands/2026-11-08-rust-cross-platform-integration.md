@@ -2003,3 +2003,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Section 16 的 Rust 扫描现对 `ConfigDataInstall` 与 `CriticalUpdateInstall` 提供结构化状态。仅当两项命令均成功且各自输出精确为 `1` 才标记 CLEAR；发现任一项为 `0` 保留原 12 分扣分和一个隐藏 finding，并标记 REVIEW。
 - 任一查询非零退出、不可启动、输出非 UTF-8 或值无法识别时标记 INCOMPLETE；若其他查询已经观测到 `0`，仍保留该证据和评分。状态由 standalone CLI 现有文本/HTML renderer 展示，不改变 Material/shared export schema。
 - 定向 Rustfmt、`git diff --check`、规划校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；存在既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、真实 defaults 查询、GUI、Windows/Linux target 编译或运行验证。Machunt Bash 源继续保留，完整报告 parity 与旧源可达性审查仍未完成。详见 `documents/planning/2026-11-20-rust-migration-batch-111-machunt-update-status/`。
+
+## 2026-11-20 Batch 112 Machunt Shell Startup 覆盖状态
+
+- Section 13 的 Rust 扫描现对五个 HOME-relative 启动文件和两个系统级文件输出 CLEAR/REVIEW/INCOMPLETE。HOME 缺失时仍检查系统级文件，但整体覆盖为 INCOMPLETE；预期文件缺失和非普通文件继续跳过，其他 metadata/open/read 错误标记不完整。
+- 超过 1 MiB 或 UTF-8 无效的文件标记不完整，同时仍在可读文本中匹配现有可疑命令规则；命中仍保留每文件 4 分扣分。regex 与 `path_helper` 排除不变，文件内容不进入报告。状态仅由 standalone CLI text/HTML renderer 展示，不改变 Material/shared export schema。
+- 定向 Rustfmt、`git diff --check`、规划校验与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；存在既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、实际 startup-file 扫描、GUI、Windows/Linux target 编译或运行验证。Machunt Bash 与 MIT 声明保留，完整 parity 和旧源可达性审查仍未完成。详见 `documents/planning/2026-11-20-rust-migration-batch-112-machunt-shell-startup-status/`。
