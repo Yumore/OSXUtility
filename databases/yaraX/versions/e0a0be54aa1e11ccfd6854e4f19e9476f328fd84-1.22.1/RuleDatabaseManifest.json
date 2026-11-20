@@ -5,7 +5,7 @@
   "Commit": "e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
   "ArchiveUri": "https://codeload.github.com/reversinglabs/reversinglabs-yara-rules/zip/e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
   "ArchiveSha256": "8572f9efc8f5b196e8343a9bb74a5da2c403665670a891f1b0ac7d3fa54eefd0",
-  "RuleCount": 310,
+  "RuleCount": 1240,
   "CompiledRulesSha256": "1eb39d65b1ab16aca066bf1c01bce2a09cae852592b0cc7edeadd8e31349ed9a",
   "License": "MIT",
   "LicensePath": "LICENSE",
