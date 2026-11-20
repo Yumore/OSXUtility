@@ -1,19 +1,16 @@
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ModelCycleDirection {
-    Forward,
-    Backward,
-}
+use super::model_cycle_direction::ModelCycleDirection;
 
 #[derive(Clone, Debug)]
-pub(super) struct ModelCycleBindings {
+pub(super) struct ModelShortcutBindings {
+    select: Vec<KeyboardShortcut>,
     forward: Vec<KeyboardShortcut>,
     backward: Vec<KeyboardShortcut>,
 }
 
-impl ModelCycleBindings {
+impl ModelShortcutBindings {
     pub(super) fn load() -> Self {
         let mut bindings = Self::default();
         let Ok(settings) = app_agent::cli::settings::load_settings() else {
@@ -23,11 +20,16 @@ impl ModelCycleBindings {
             return bindings;
         };
 
+        bindings.select = apply_override(overrides.get("app.model.select"), bindings.select);
         bindings.forward =
             apply_override(overrides.get("app.model.cycleForward"), bindings.forward);
         bindings.backward =
             apply_override(overrides.get("app.model.cycleBackward"), bindings.backward);
         bindings
+    }
+
+    pub(super) fn consume_select(&self, input: &mut egui::InputState) -> bool {
+        consume_shortcuts(input, &self.select)
     }
 
     pub(super) fn consume(&self, input: &mut egui::InputState) -> Option<ModelCycleDirection> {
@@ -44,12 +46,16 @@ impl ModelCycleBindings {
         format_shortcuts(&self.forward)
     }
 
+    pub(super) fn select_label(&self) -> Option<String> {
+        format_shortcuts(&self.select)
+    }
+
     pub(super) fn backward_label(&self) -> Option<String> {
         format_shortcuts(&self.backward)
     }
 }
 
-impl Default for ModelCycleBindings {
+impl Default for ModelShortcutBindings {
     fn default() -> Self {
         let forward = KeyboardShortcut::new(Modifiers::CTRL, Key::P);
         let backward = if cfg!(windows) {
@@ -58,6 +64,7 @@ impl Default for ModelCycleBindings {
             KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::P)
         };
         Self {
+            select: vec![KeyboardShortcut::new(Modifiers::CTRL, Key::L)],
             forward: vec![forward],
             backward: vec![backward],
         }
@@ -74,12 +81,15 @@ fn apply_override(value: Option<&Value>, defaults: Vec<KeyboardShortcut>) -> Vec
             .map(|shortcut| vec![shortcut])
             .unwrap_or(defaults),
         Value::Array(values) => {
+            if values.is_empty() {
+                return Vec::new();
+            }
             let configured: Vec<_> = values.iter().filter_map(Value::as_str).collect();
             let shortcuts: Vec<_> = configured
                 .iter()
                 .filter_map(|value| parse_shortcut(value))
                 .collect();
-            if configured.is_empty() || !shortcuts.is_empty() {
+            if !shortcuts.is_empty() {
                 shortcuts
             } else {
                 defaults

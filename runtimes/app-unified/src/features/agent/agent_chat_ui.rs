@@ -19,9 +19,12 @@ mod extension_command_autocomplete;
 use self::extension_command_autocomplete::ExtensionCommandAutocomplete;
 #[path = "agent_chat_ui/help.rs"]
 mod help;
-#[path = "agent_chat_ui/model_cycle_bindings.rs"]
-mod model_cycle_bindings;
-use self::model_cycle_bindings::{ModelCycleBindings, ModelCycleDirection};
+#[path = "agent_chat_ui/model_cycle_direction.rs"]
+mod model_cycle_direction;
+use self::model_cycle_direction::ModelCycleDirection;
+#[path = "agent_chat_ui/model_shortcut_bindings.rs"]
+mod model_shortcut_bindings;
+use self::model_shortcut_bindings::ModelShortcutBindings;
 #[path = "agent_chat_ui/tools_selector.rs"]
 mod tools_selector;
 use self::tools_selector::{ToolsSelector, ToolsSelectorAction};
@@ -749,7 +752,7 @@ pub(crate) struct AgentChatPanel {
     image_preview_selector_selection: bool,
     tools_selector: ToolsSelector,
     scoped_models_selector: ScopedModelsSelector,
-    model_cycle_bindings: Option<ModelCycleBindings>,
+    model_shortcut_bindings: Option<ModelShortcutBindings>,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     double_escape_action: String,
@@ -803,8 +806,8 @@ impl AgentChatPanel {
         preferences: &mut crate::user_preferences::UserPreferences,
     ) {
         self.egui_context = Some(ui.ctx().clone());
-        if self.model_cycle_bindings.is_none() {
-            self.model_cycle_bindings = Some(ModelCycleBindings::load());
+        if self.model_shortcut_bindings.is_none() {
+            self.model_shortcut_bindings = Some(ModelShortcutBindings::load());
         }
         if let Some(theme_choice) = self.theme_choice_requested.take() {
             preferences.theme = theme_choice;
@@ -1398,8 +1401,21 @@ impl AgentChatPanel {
                 && self.oauth_prompt.is_none()
                 && !egui::Popup::is_id_open(ui.ctx(), model_popup_id)
                 && !egui::Popup::is_id_open(ui.ctx(), thinking_popup_id);
+            let select_model_requested = can_cycle_model
+                && !self.available_models.is_empty()
+                && !self.model_picker_requested
+                && self
+                    .model_shortcut_bindings
+                    .as_ref()
+                    .is_some_and(|bindings| ui.input_mut(|input| bindings.consume_select(input)));
+            if select_model_requested {
+                self.model_picker_filter.clear();
+                self.provider_selection_mode = false;
+                self.model_picker_requested = true;
+                ui.ctx().request_repaint();
+            }
             let cycle_model_direction = if can_cycle_model {
-                self.model_cycle_bindings
+                self.model_shortcut_bindings
                     .as_ref()
                     .and_then(|bindings| ui.input_mut(|input| bindings.consume(input)))
             } else {
@@ -3987,9 +4003,12 @@ impl AgentChatPanel {
             }
             ChatSlashCommand::Hotkeys => {
                 let bindings = self
-                    .model_cycle_bindings
-                    .get_or_insert_with(ModelCycleBindings::load);
+                    .model_shortcut_bindings
+                    .get_or_insert_with(ModelShortcutBindings::load);
                 let disabled = language::text(language, "agent_chat_model_cycle_binding_disabled");
+                let select = bindings
+                    .select_label()
+                    .unwrap_or_else(|| disabled.to_owned());
                 let forward = bindings
                     .forward_label()
                     .unwrap_or_else(|| disabled.to_owned());
@@ -4000,12 +4019,16 @@ impl AgentChatPanel {
                     language::text(language, "agent_chat_model_cycle_shortcut_hint")
                         .replace("{forward}", &forward)
                         .replace("{backward}", &backward);
+                let model_select_hint =
+                    language::text(language, "agent_chat_model_select_shortcut_hint")
+                        .replace("{select}", &select);
                 let markdown = format!(
-                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
+                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
                     language::text(language, "agent_chat_autocomplete_hint"),
+                    model_select_hint,
                     model_cycle_hint
                 );
                 let mut rendered = MarkdownMessage::new();

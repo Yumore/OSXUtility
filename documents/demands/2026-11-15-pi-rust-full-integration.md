@@ -371,3 +371,11 @@
 - The scoped model list now supports previous and next cycling while preserving the active out-of-scope model anchor and current-session-only `set_model` behavior. `/hotkeys` shows the resolved bindings and direction in all three languages; scope descriptions and notices no longer claim Ctrl+P when it may be overridden or disabled.
 - Bindings load once when the Material chat panel first appears, matching the upstream interactive-session model; changes made to settings after that require an app restart. Egui cannot represent Super on non-macOS targets, so a shortcut requiring it falls back to the default. Key conversion covers the common named, alphanumeric, function, and punctuation keys accepted by this UI.
 - Focused formatter, planning validation, `git diff --check`, and locked offline macOS host compile passed after fixing an initial parser temporary-lifetime error. Existing Android/Homebrew dead-code warnings remain. No tests, GUI/runtime, or Windows/Linux target builds were run; see `documents/planning/2026-11-20-rust-migration-batch-72-pi-model-cycle-keybindings/`.
+
+
+## 2026-11-20 Batch 76 Material pi-rust model selector keybinding
+
+- Material chat now honors the pinned pi-rust `app.model.select` binding and opens its existing searchable model picker. `settings.keybindings` accepts a shortcut string or array; null/empty arrays disable the action, while malformed non-empty values retain the default Ctrl+L.
+- The shortcut is consumed only with the composer focused, model switching available, no blocking selector/dialog open, and an idle chat. It reuses the normal model picker and provider safeguards. `/hotkeys` displays the resolved selection binding in Simplified Chinese, Traditional Chinese, and English.
+- Model selection is checked before model-cycle bindings if the user assigns the same shortcut to both. No separate popup or model-switch path was added.
+- Implementation and validation limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-76-pi-model-select/`.

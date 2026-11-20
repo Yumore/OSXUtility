@@ -1674,3 +1674,9 @@ cat >> .planning/2026-11-13-rust-migration/task_plan.md <<'EOF'
 - Tracked extension counts: 766 Rust, 553 JS/TS, 218 PowerShell scripts/modules/manifests plus 9 `.ps1xml`, 3 Python, 4 shell, 1 CMD/BAT, 0 Swift, and 0 C#. Counts include upstream, vendored, packaging, or support files and do not represent feature parity or a migration percentage.
 - Batch 75 POSIX Kudu Storage History is committed and pushed. macOS `app-platform-posix` and unified-app locked/offline checks passed; Linux target compilation could not run because the Linux Rust standard library target is absent. No tests or runtime/UI validation were performed.
 - Migration remains incomplete. Tracked open areas include Kudu full scan coverage, Android Cleaner recipe execution/device evidence, remaining pi-rust TUI/extension integration, cross-platform Windows/Linux validation, and project-wide legacy source reachability/parity review.
+
+
+## Batch 76 Candidate: pi-rust Model Selector Keybinding
+- Pinned `rpi-tui` defines `app.model.select` with default `Ctrl+L`; Batch 72 already maps the forward/backward model-cycle settings.
+- Material already has a model popup, search filter, and `model_picker_requested` path. No direct `app.model.select` keyboard mapping was found in the unified chat panel.
+- Candidate slice: read `settings.keybindings["app.model.select"]`, preserve Ctrl+L when unset, honor null/empty unbinding and valid string/array overrides, consume only while the composer is focused and no conflicting dialog/popup is active, and expose the resolved binding in `/hotkeys`.

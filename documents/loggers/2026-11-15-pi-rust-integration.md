@@ -704,3 +704,11 @@
 - Keybindings load once at the Material chat panel's first display. Egui does not expose a non-macOS Super modifier; such overrides fall back to the default. External keybinding edits made after load take effect after app restart.
 - Focused formatter, plan validation, `git diff --check`, and locked offline macOS host Cargo check passed after a first compile caught and then fixed `E0716`. No tests, GUI/runtime, or Windows/Linux target validation was performed.
 - Current tracked source-family inventory: Rust 757, JS/TS 553 (including `.mjs`), PowerShell-family 228, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support files and are not a migration percentage; broader feature parity and legacy cleanup remain open.
+
+
+## 2026-11-20 Batch 76 Material pi-rust model selector keybinding
+
+- Material chat reads `app.model.select` from the pinned pi-rust `settings.keybindings`; upstream default Ctrl+L opens the existing searchable model picker. Valid shortcut strings and arrays override the default. Explicit null or an empty array disables it; malformed non-empty values preserve the default.
+- Selection runs only while the composer is focused, the session can change models, a model is available, and no blocking selector/dialog is open. The shortcut is consumed before model cycling when both settings conflict. `/hotkeys` displays selection and cycle bindings in all three UI languages.
+- Corrected an existing parser edge case: a non-empty array with no string entries no longer acts like an explicit unbinding.
+- Upstream: `bigfish1913/pi-rust` commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT), already recorded in `LICENSES/third-party/`. Focused Rust formatting, planning validation, `git diff --check`, and locked offline macOS host Cargo check passed with existing Android/Homebrew dead-code and `block 0.1.6` future-compatibility warnings. No tests or runtime/UI verification were performed.
