@@ -1,6 +1,7 @@
 use crate::language::{self, Language};
 use app_agent::{
-    ChatEvent, ChatFailure, ChatMessage, ChatRole, ChatToolExecution, ChatToolExecutionStatus,
+    ChatBashFailureKind, ChatEvent, ChatFailure, ChatMessage, ChatRole, ChatToolExecution,
+    ChatToolExecutionStatus,
 };
 use app_material::ThemeMode;
 use eframe::egui::{self, RichText};
@@ -1445,6 +1446,56 @@ impl AgentChatPanel {
                                     ui.label(RichText::new(&execution.name).strong());
                                     ui.weak(language::text(language, status_key));
                                 });
+                                if let Some(details) = &execution.bash_details {
+                                    if let Some(failure_kind) = details.failure_kind {
+                                        let failure_key = match failure_kind {
+                                            ChatBashFailureKind::CommandFailed => {
+                                                "agent_chat_tool_bash_command_failed"
+                                            }
+                                            ChatBashFailureKind::Cancelled => {
+                                                "agent_chat_tool_bash_cancelled"
+                                            }
+                                            ChatBashFailureKind::Timeout => {
+                                                "agent_chat_tool_bash_timeout"
+                                            }
+                                            ChatBashFailureKind::ToolFailed => {
+                                                "agent_chat_tool_bash_tool_failed"
+                                            }
+                                        };
+                                        ui.weak(language::text(language, failure_key));
+                                    }
+                                    if let Some(exit_code) =
+                                        details.exit_code.filter(|code| *code != 0)
+                                    {
+                                        ui.weak(
+                                            language::text(
+                                                language,
+                                                "agent_chat_tool_bash_exit_code",
+                                            )
+                                            .replace("{code}", &exit_code.to_string()),
+                                        );
+                                    }
+                                    if details.output_truncated {
+                                        ui.weak(language::text(
+                                            language,
+                                            "agent_chat_tool_bash_output_truncated",
+                                        ));
+                                        if let Some(path) = &details.full_output_path {
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.weak(language::text(
+                                                    language,
+                                                    "agent_chat_tool_bash_full_output_path",
+                                                ));
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(path).monospace(),
+                                                    )
+                                                    .selectable(true),
+                                                );
+                                            });
+                                        }
+                                    }
+                                }
                                 if tool_outputs_expanded {
                                     if !execution.arguments.is_empty()
                                         && execution.arguments != "{}"
@@ -6668,6 +6719,20 @@ impl AgentChatPanel {
                             }
                             if current.output_markdown {
                                 execution.output_markdown = true;
+                            }
+                            if let (Some(current), Some(next)) =
+                                (&current.bash_details, &mut execution.bash_details)
+                            {
+                                if next.exit_code.is_none() {
+                                    next.exit_code = current.exit_code;
+                                }
+                                if next.failure_kind.is_none() {
+                                    next.failure_kind = current.failure_kind;
+                                }
+                                next.output_truncated |= current.output_truncated;
+                                if next.full_output_path.is_none() {
+                                    next.full_output_path.clone_from(&current.full_output_path);
+                                }
                             }
                             let bash_completed_with_streamed_output = current.name == "bash"
                                 && execution.name == "bash"

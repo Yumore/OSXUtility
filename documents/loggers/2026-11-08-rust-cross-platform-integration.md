@@ -988,3 +988,11 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Remaining migration gates include specialized pi-rust TUI tool panels, Android CleanAD executable recipe coverage/device evidence, Cleaner Plus workflows, Windows/Linux target/runtime validation, and project-wide legacy-source reachability review. No legacy source was removed.
 - Focused formatting, `git diff --check`, independent review, planning validation, and locked offline macOS host Cargo check passed. No tests or GUI/runtime verification were run. Details: `documents/planning/2026-11-20-rust-migration-batch-87-pi-tool-output/`.
 - Follow-up source review confirmed pi-rust Bash events carry full output snapshots, not deltas. The Material handler now replaces each snapshot and retains streamed raw output at completion; corrective commit `4b510438` is pushed and verified, with the original Batch 87 commit unchanged.
+
+
+## 2026-11-20 Batch 88 Rust migration status
+
+- Added structured pi-rust Bash failure kind, nonzero exit code, and output-truncation/path metadata to the Rust Material tool cards. The path is display-only and appears only for truncated output.
+- Source-family inventory is unchanged: Rust 770, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support/packaging files and are not a migration percentage.
+- Specialized Bash controls, edit diff/plan/todo panels, Android CleanAD recipe execution/device evidence, Cleaner Plus workflows, Windows/Linux validation, and legacy-source reachability review remain open. No legacy sources were removed.
+- Focused formatting and locked offline macOS host Cargo check passed. No tests or GUI/runtime verification were run. Details: `documents/planning/2026-11-20-rust-migration-batch-88-bash-panel/`.

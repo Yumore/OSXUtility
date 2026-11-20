@@ -33,14 +33,14 @@ pub use chat::{
     start_chat_in_with_context, start_chat_in_with_context_and_options,
     start_chat_in_with_context_and_options_and_waker,
     start_chat_in_with_context_and_request_timeout, validate_project_resource_paths,
-    validate_project_resource_paths_with_context, ChatClient, ChatEvent, ChatExportFormat,
-    ChatExtensionCapabilitySummary, ChatExtensionCommand, ChatExtensionCommandActivity,
-    ChatExtensionCommandActivityState, ChatExtensionPetAnimal, ChatExtensionPetMood,
-    ChatExtensionPetStatus, ChatExtensionTheme, ChatFailure, ChatMessage, ChatPromptTemplate,
-    ChatQueueKind, ChatQueueRestoreMessage, ChatQueuedMessage, ChatResourceReloadResult,
-    ChatResources, ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill, ChatStartupOptions,
-    ChatToolExecution, ChatToolExecutionStatus, ChatToolState, ChatTreeTarget, ChatUsage,
-    ChatUsageDetails,
+    validate_project_resource_paths_with_context, ChatBashFailureKind, ChatBashToolDetails,
+    ChatClient, ChatEvent, ChatExportFormat, ChatExtensionCapabilitySummary, ChatExtensionCommand,
+    ChatExtensionCommandActivity, ChatExtensionCommandActivityState, ChatExtensionPetAnimal,
+    ChatExtensionPetMood, ChatExtensionPetStatus, ChatExtensionTheme, ChatFailure, ChatMessage,
+    ChatPromptTemplate, ChatQueueKind, ChatQueueRestoreMessage, ChatQueuedMessage,
+    ChatResourceReloadResult, ChatResources, ChatRole, ChatSessionInfo, ChatSessionTarget,
+    ChatSkill, ChatStartupOptions, ChatToolExecution, ChatToolExecutionStatus, ChatToolState,
+    ChatTreeTarget, ChatUsage, ChatUsageDetails,
 };
 pub use native_extension::NativeExtension;
 pub use native_extension_packages::{

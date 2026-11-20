@@ -94,6 +94,22 @@ pub enum ChatToolExecutionStatus {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatBashFailureKind {
+    CommandFailed,
+    Cancelled,
+    Timeout,
+    ToolFailed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatBashToolDetails {
+    pub exit_code: Option<i32>,
+    pub failure_kind: Option<ChatBashFailureKind>,
+    pub output_truncated: bool,
+    pub full_output_path: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatToolExecution {
     pub call_id: String,
@@ -102,6 +118,7 @@ pub struct ChatToolExecution {
     pub output: String,
     pub images: Vec<ai::types::ImageContent>,
     pub output_markdown: bool,
+    pub bash_details: Option<ChatBashToolDetails>,
     pub status: ChatToolExecutionStatus,
 }
 
@@ -2037,6 +2054,7 @@ fn chat_tool_execution(
     name: String,
     arguments: String,
     content: Vec<ai::types::Content>,
+    details: Option<&serde_json::Value>,
     output_markdown: bool,
     status: ChatToolExecutionStatus,
 ) -> ChatToolExecution {
@@ -2055,6 +2073,7 @@ fn chat_tool_execution(
             _ => None,
         })
         .collect();
+    let bash_details = parse_bash_tool_details(&name, details);
     ChatToolExecution {
         call_id,
         name,
@@ -2062,8 +2081,62 @@ fn chat_tool_execution(
         output,
         images,
         output_markdown,
+        bash_details,
         status,
     }
+}
+
+fn parse_bash_tool_details(
+    tool_name: &str,
+    details: Option<&serde_json::Value>,
+) -> Option<ChatBashToolDetails> {
+    if !tool_name.eq_ignore_ascii_case("bash") {
+        return None;
+    }
+    let details = details.and_then(serde_json::Value::as_object);
+    let exit_code = details
+        .and_then(|details| details.get("exit_code"))
+        .and_then(serde_json::Value::as_i64)
+        .and_then(|value| i32::try_from(value).ok());
+    let failure_kind = details
+        .and_then(|details| details.get("failure_kind"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(|kind| match kind {
+            "command_failed" => Some(ChatBashFailureKind::CommandFailed),
+            "cancelled" => Some(ChatBashFailureKind::Cancelled),
+            "timeout" => Some(ChatBashFailureKind::Timeout),
+            "tool_failed" => Some(ChatBashFailureKind::ToolFailed),
+            _ => None,
+        });
+    let truncation = details
+        .and_then(|details| details.get("truncation"))
+        .and_then(serde_json::Value::as_object);
+    let output_truncated = truncation
+        .and_then(|truncation| truncation.get("truncated"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let full_output_path = if output_truncated {
+        details
+            .and_then(|details| details.get("full_output_path"))
+            .and_then(serde_json::Value::as_str)
+            .map(|path| {
+                crate::tui::ansi::strip_ansi(path)
+                    .chars()
+                    .filter(|character| !character.is_control())
+                    .collect::<String>()
+                    .trim()
+                    .to_owned()
+            })
+            .filter(|path| !path.is_empty())
+    } else {
+        None
+    };
+    Some(ChatBashToolDetails {
+        exit_code,
+        failure_kind,
+        output_truncated,
+        full_output_path,
+    })
 }
 
 async fn run_chat(
@@ -2617,6 +2690,7 @@ async fn run_chat(
                         args,
                     }) => {
                         let arguments = serde_json::to_string(&args).unwrap_or_else(|_| "{}".into());
+                        let bash_details = parse_bash_tool_details(&tool_name, None);
                         let _ = events.send(ChatEvent::ToolExecutionUpdated(ChatToolExecution {
                             call_id: tool_call_id,
                             name: tool_name,
@@ -2624,6 +2698,7 @@ async fn run_chat(
                             output: String::new(),
                             images: Vec::new(),
                             output_markdown: false,
+                            bash_details,
                             status: ChatToolExecutionStatus::Running,
                         }));
                     }
@@ -2652,11 +2727,13 @@ async fn run_chat(
                             .get("markdown")
                             .and_then(serde_json::Value::as_bool)
                             .unwrap_or(false);
+                        let details = partial_result.details.clone();
                         let execution = chat_tool_execution(
                             tool_call_id,
                             tool_name,
                             arguments,
                             content,
+                            Some(&details),
                             output_markdown,
                             ChatToolExecutionStatus::Running,
                         );
@@ -2679,11 +2756,13 @@ async fn run_chat(
                             .get("markdown")
                             .and_then(serde_json::Value::as_bool)
                             .unwrap_or(false);
+                        let details = result.details.clone();
                         let execution = chat_tool_execution(
                             tool_call_id,
                             tool_name,
                             arguments,
                             result.into_content(),
+                            Some(&details),
                             output_markdown,
                             status,
                         );
@@ -4587,11 +4666,13 @@ fn history_from_entries(
                             .and_then(|details| details.get("markdown"))
                             .and_then(serde_json::Value::as_bool)
                             .unwrap_or(false);
+                        let details = message.details.clone();
                         let tool_execution = chat_tool_execution(
                             message.tool_call_id,
                             message.tool_name,
                             arguments,
                             message.content,
+                            details.as_ref(),
                             output_markdown,
                             status,
                         );
