@@ -4,10 +4,10 @@
 Show pi-rust Bash exit-code and output-truncation metadata in the Rust egui Material tool card while preserving complete streamed-output snapshots.
 
 ## Next Step
-Independently review history/live metadata merging, structured-path display, status fallbacks, and all three localization strings; then record limits and deliver.
+Continue the pi-rust Material migration with the next documented feature gap under a new plan.
 
 ## Current Phase
-Phase 5: Delivery
+Complete
 
 ## Phases
 
@@ -33,9 +33,9 @@ Phase 5: Delivery
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit the focused code and documentation change
-- [ ] Push to origin/main and verify the remote tip
-- **Status:** in_progress
+- [x] Commit the focused code and documentation change
+- [x] Push to origin/main and verify the remote tip
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

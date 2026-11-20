@@ -996,3 +996,4 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Source-family inventory is unchanged: Rust 770, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support/packaging files and are not a migration percentage.
 - Specialized Bash controls, edit diff/plan/todo panels, Android CleanAD recipe execution/device evidence, Cleaner Plus workflows, Windows/Linux validation, and legacy-source reachability review remain open. No legacy sources were removed.
 - Focused formatting and locked offline macOS host Cargo check passed. No tests or GUI/runtime verification were run. Details: `documents/planning/2026-11-20-rust-migration-batch-88-bash-panel/`.
+- Implementation commit `d12358f3` is pushed and verified on `origin/main`.

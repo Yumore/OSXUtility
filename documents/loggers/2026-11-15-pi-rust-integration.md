@@ -783,3 +783,4 @@
 - Nonzero exit codes are shown; the output path is shown only when the upstream truncation flag is true and is sanitized before display. The UI never opens or reads the temporary output file. Missing or unknown detail fields leave the generic tool status intact.
 - Locked offline macOS host app-unified Cargo check, focused rustfmt, planning validation, and `git diff --check` passed. Existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings remain. No tests, GUI/runtime, or Windows/Linux target validation were run.
 - Specialized Bash terminal controls, elapsed-time display, and output-file availability remain open parity work. Details: `documents/planning/2026-11-20-rust-migration-batch-88-bash-panel/`.
+- Batch 88 implementation commit `d12358f3d46aece2b9036c74fb8f1c5ad3289c70` is pushed and verified on `origin/main`.
