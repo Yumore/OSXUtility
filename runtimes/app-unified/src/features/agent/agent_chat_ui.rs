@@ -1446,22 +1446,30 @@ impl AgentChatPanel {
                                     ui.label(RichText::new(&execution.name).strong());
                                     ui.weak(language::text(language, status_key));
                                 });
-                                if let Some(details) = &execution.bash_details {
-                                    if !tool_outputs_expanded {
-                                        if let Some(command) = &details.command_preview {
-                                            ui.weak(language::text(
-                                                language,
-                                                "agent_chat_tool_bash_command",
-                                            ));
-                                            ui.add(
-                                                egui::Label::new(
-                                                    RichText::new(format!("$ {command}"))
-                                                        .monospace(),
-                                                )
-                                                .selectable(true),
-                                            );
-                                        }
+                                if !tool_outputs_expanded {
+                                    if let Some(summary) = &execution.arguments_summary {
+                                        let label = if execution.name.eq_ignore_ascii_case("bash") {
+                                            "agent_chat_tool_bash_command"
+                                        } else {
+                                            "agent_chat_tool_arguments"
+                                        };
+                                        ui.weak(language::text(language, label));
+                                        let prefix = if execution.name.eq_ignore_ascii_case("bash")
+                                        {
+                                            "$ "
+                                        } else {
+                                            ""
+                                        };
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(format!("{prefix}{summary}"))
+                                                    .monospace(),
+                                            )
+                                            .selectable(true),
+                                        );
                                     }
+                                }
+                                if let Some(details) = &execution.bash_details {
                                     if let Some(failure_kind) = details.failure_kind {
                                         let failure_key = match failure_kind {
                                             ChatBashFailureKind::CommandFailed => {
@@ -6732,15 +6740,17 @@ impl AgentChatPanel {
                             if execution.arguments == "{}" {
                                 execution.arguments.clone_from(&current.arguments);
                             }
+                            if execution.arguments_summary.is_none() {
+                                execution
+                                    .arguments_summary
+                                    .clone_from(&current.arguments_summary);
+                            }
                             if current.output_markdown {
                                 execution.output_markdown = true;
                             }
                             if let (Some(current), Some(next)) =
                                 (&current.bash_details, &mut execution.bash_details)
                             {
-                                if next.command_preview.is_none() {
-                                    next.command_preview.clone_from(&current.command_preview);
-                                }
                                 if next.exit_code.is_none() {
                                     next.exit_code = current.exit_code;
                                 }
