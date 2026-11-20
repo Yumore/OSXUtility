@@ -2016,3 +2016,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 保留既有 finding 标题、严重度、路径和扣分：cron/at 每项 4 分，LoginHook 每项 30 分，emond 命中 4 分；不完整状态不会丢弃已观测 finding。文本与 HTML 的通用截断提示现说明检查可能未完成或显示上限已触发。
 - 用户 crontab 内容、cron 文件内容和 `/etc/periodic` 清单仍不进入 app-integration 数据。状态通过独立 Rust CLI 现有 renderer 显示，不新增共享导出 schema 字段；Machunt Bash 源及 MIT 声明保留。
 - 定向 Rustfmt、`git diff --check`、规划校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；存在既有 Android/Homebrew dead-code 和 `block 0.1.6` future-incompatibility 警告。未运行测试、defaults/cron/emond 实际查询、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-20-rust-migration-batch-113-machunt-persistence-status/`。
+
+## 2026-11-21 Batch 114 Machunt SSH key 覆盖状态
+
+- Section 19 的 Rust CLI 现为 `/var/root/.ssh/authorized_keys` 与 `$HOME/.ssh/authorized_keys` 提供 CLEAR、REVIEW 或 INCOMPLETE。缺失路径为预期状态；HOME 缺失/为空、路径查询或有效 UID 可读检查失败、非普通文件、打开/读取错误、非 UTF-8 内容及超过 1 MiB 均标记覆盖不完整；可读取部分仍参与原有非空非注释行计数。
+- 保留每个命中路径 4 分扣分、隐藏 finding 计数、非阻塞打开、两路径分别计数（即 HOME 为 `/var/root` 时不去重），且不记录 SSH 公钥行、文件路径或名称。状态由 standalone Rust CLI 现有 renderer 展示，不新增 Material/shared export schema 字段。
+- 定向 Rustfmt、`git diff --check`、规划校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；存在既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、SSH key 实际扫描、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-21-rust-migration-batch-114-machunt-ssh-key-status/`。
