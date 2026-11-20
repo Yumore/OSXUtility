@@ -10,7 +10,7 @@ Continue the project-wide migration to Rust while preserving cross-platform feat
 
 ## Current Phase
 
-Phase 1 - Requirements & Discovery
+Phase 5 - Delivery (complete; Linux target verification unavailable)
 
 ## Phases
 
@@ -37,16 +37,22 @@ Phase 1 - Requirements & Discovery
 - [x] Run focused Rust formatting and `git diff --check`.
 - [x] Run locked offline macOS host Cargo checks with `--jobs 6` for `app-platform-posix` and `app-unified`.
 - [x] Review race, symlink, mount-boundary, persistence, cancellation, and unsupported-filesystem behavior.
-- [ ] Do not run tests unless the user requests them.
-- **Status:** in_progress; Linux target check could not start because the installed Rust sysroot lacks `x86_64-unknown-linux-gnu` `core`.
+- [x] Do not run tests unless the user requests them.
+- **Status:** complete; macOS host validation and review passed. Linux target verification is unavailable because the installed Rust sysroot lacks `x86_64-unknown-linux-gnu` `core`.
 
 ### Phase 5: Delivery
 - [x] Update migration demand and logger with parity/validation limits.
 - [x] Commit the reviewed batch and push under the existing authorization (`24c1fa3d`).
-- **Status:** complete; Linux target verification remains pending under Phase 4.
+- **Status:** complete; Linux target verification remains unavailable in the current environment.
 
 ## Scope Boundaries
 
 - Keep Windows behavior and the Windows-only Game Mode/idle/power probes intact.
 - Do not claim Linux build/runtime or either POSIX runtime UI behavior based on a macOS host check.
 - If stable volume identity or mount-boundary safety cannot be established for a filesystem, fail closed for that root instead of silently weakening the boundary.
+
+
+## Errors Encountered
+| Error | Attempt | Resolution |
+|---|---|---|
+| Initial status-document update did not match the exact Phase 4 status text and stopped before writing | 1 | Re-read the plan and corrected the exact wording before updating |

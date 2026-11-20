@@ -391,3 +391,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Windows Kudu 的 8 组 HKCU 注册表 MRU 已有 Rust provider、共享 Material 审核入口和现有 Kudu 备份接缝；macOS quarantine SQLite、其它 Kudu/Pi/Cleaner 功能及 legacy reachability 仍未全部闭环。
 - 本批没有删除 PowerShell、JS/TS、Python 或其它旧语言源码；须等待全工程 parity 与引用审查完成后再清理。
 - 锁定离线 macOS `app-unified` host Cargo check、定向格式检查和 `git diff --check` 通过。Windows target 标准库缺失，未运行测试、GUI、注册表扫描或实际清理。
+
+
+## 2026-11-20 全工程 Rust 迁移状态复核
+- 当前 `main` 与 `origin/main` 均为 `87b5ad4b8f99c727a9a2c3938fece8503cfe7ca0`；复核开始时工作区干净。Batch 75 POSIX Kudu Storage History 已推送。
+- 当前 Git 跟踪扩展名统计：Rust 766、JS/TS 553、PowerShell 脚本/模块/清单 218、`.ps1xml` 9、Python 3、shell 4、CMD/BAT 1、Swift 0、C# 0。计数含上游、第三方、打包或支持文件，且不含子模块内部文件；不能用作迁移百分比。
+- 尚未闭环的范围包括 Kudu 完整扫描覆盖、pi-rust 剩余 TUI 键位与扩展接缝、Cleaner Plus Python 工作流和源码可达性复核、Android CleanAD 子仓库的配方执行迁移及设备证据，以及 Windows/Linux 目标构建和运行验证。
+- Batch 75 的 macOS POSIX crate 与统一应用锁定离线 Cargo 检查通过；Linux target 因当前环境缺少标准库无法编译。未运行测试、release 打包、GUI/运行时或设备验证。
