@@ -1,5 +1,5 @@
 use super::process::run_bounded_output;
-use super::Report;
+use super::{CheckOutcome, CheckStatus, Report};
 use regex::Regex;
 use std::time::Duration;
 
@@ -11,6 +11,7 @@ const CERTIFICATE_RECORD: &str = r"(?i)Cert [0-9]+:";
 pub(super) fn scan() -> Report {
     let mut report = Report::default();
     let mut certificate_found = false;
+    let mut query_incomplete = false;
     let scopes: &[&[&str]] = if unsafe { libc::geteuid() } == 0 {
         &[&["dump-trust-settings"], &["dump-trust-settings", "-d"]]
     } else {
@@ -25,9 +26,19 @@ pub(super) fn scan() -> Report {
                 if text.lines().any(|line| matcher.is_match(line)) {
                     certificate_found = true;
                 }
+                if !output.success {
+                    incomplete(&mut report);
+                    query_incomplete = true;
+                }
             }
-            Err("the system command is unavailable") => incomplete(&mut report),
-            Err(_) => incomplete(&mut report),
+            Err("the system command is unavailable") => {
+                incomplete(&mut report);
+                query_incomplete = true;
+            }
+            Err(_) => {
+                incomplete(&mut report);
+                query_incomplete = true;
+            }
         }
     }
 
@@ -35,6 +46,28 @@ pub(super) fn scan() -> Report {
         report.score_penalty = 12;
         report.other_findings = 1;
     }
+    let outcome = if query_incomplete {
+        CheckOutcome::Incomplete
+    } else if certificate_found {
+        CheckOutcome::Finding
+    } else {
+        CheckOutcome::Clear
+    };
+    let summary = match outcome {
+        CheckOutcome::Clear => "No user/admin-added certificate trust settings were listed.",
+        CheckOutcome::Finding => {
+            "User/admin-added certificate trust settings were detected; review the finding."
+        }
+        CheckOutcome::Incomplete => {
+            "Certificate trust status could not be determined; see scan notes."
+        }
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Trusted Root Certificates",
+        check: "User/admin trust settings (security)",
+        outcome,
+        summary,
+    });
     report
 }
 

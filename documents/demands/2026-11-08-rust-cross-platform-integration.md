@@ -1991,3 +1991,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Machunt section 11 的 Rust 扫描现在为 SUID/SGID 检查输出 CLEAR、REVIEW 或 INCOMPLETE。六个固定扫描根会先解析为规范路径并去重；仅接受标准 `/tmp -> /private/tmp` 与 `/var/tmp -> /private/var/tmp` 别名，无法访问、不是目录或意外重定向的根会标记覆盖不完整。
 - 保留既有 `-xdev`、普通文件与 SUID/SGID 位筛选、`/System/` 排除、每个命中 12 分扣分、100,000 项/30 秒限制及路径不进入 UI 的行为。任一根或遍历达到不完整条件时，已找到的命中和评分仍保留，状态显示 INCOMPLETE。
 - Machunt Bash 来源及 MIT 声明继续保留；其他报告章节及独立源文件完整可达性审查仍未完成。详细实现与验证范围记录于 `documents/planning/2026-11-20-rust-migration-batch-109-machunt-suid-status/`。
+
+## 2026-11-20 Batch 110 Machunt 环境持久化与信任证书状态
+
+- Section 22 的 Rust CLI 状态现在区分 legacy `environment.plist` 存在、缺失及无法检查。缺少 HOME 或文件元数据查询失败会标记 INCOMPLETE；发现文件仍保留既有评分与汇总 finding。应用集成行为仍只检查该文件，不新增独立 Machunt 脚本的 DYLD 启动项循环。
+- Section 23 现对当前用户及 root 时的管理员 trust-settings 查询记录 CLEAR/REVIEW/INCOMPLETE。所有所需查询必须成功才能 CLEAR；失败命令的输出若含证书记录仍保留 finding，但总状态为 INCOMPLETE。证书详情和 plist 内容不进入报告。
+- 状态仅扩展 standalone Rust CLI 文本/HTML 报告；Material/shared export schema、既有评分、超时和输出上限不变。Machunt 上游源与完整报告 parity/可达性审查仍未完成。详细范围见 `documents/planning/2026-11-20-rust-migration-batch-110-machunt-env-trust-status/`。
