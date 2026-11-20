@@ -1,5 +1,5 @@
 use super::process::run_bounded_output;
-use super::{limited_text, Report};
+use super::{limited_text, CheckOutcome, CheckStatus, Report};
 use std::time::Duration;
 
 const LSOF: &str = "/usr/sbin/lsof";
@@ -16,6 +16,8 @@ struct SocketRows {
     header: Option<String>,
     rows: Vec<String>,
     capped: bool,
+    recognized: bool,
+    observed_rows: bool,
 }
 
 pub(super) fn scan() -> Report {
@@ -28,23 +30,41 @@ pub(super) fn scan() -> Report {
         );
     }
 
-    append_inventory(
+    let (listening_incomplete, listening_empty) = append_inventory(
         &mut report,
         LISTENING_ARGUMENTS,
         privileged,
+        !privileged,
         "Listening TCP sockets: ",
         "No TCP listening sockets were reported.",
         "The TCP listening-socket query was unavailable or incomplete; results may be incomplete.",
         "The TCP listening-socket inventory reached a display limit; results may be incomplete.",
     );
-    append_inventory(
+    push_check_status(
+        &mut report,
+        "Listening TCP sockets",
+        listening_incomplete,
+        listening_empty,
+        "The listener inventory completed; review any displayed entries.",
+        "No TCP listening sockets were reported.",
+    );
+    let (established_incomplete, established_empty) = append_inventory(
         &mut report,
         ESTABLISHED_ARGUMENTS,
         false,
+        !privileged,
         "Established TCP connections: ",
         "No established TCP connections were reported.",
         "The established TCP-connection query was unavailable or incomplete; results may be incomplete.",
         "The established TCP-connection inventory reached a display limit; results may be incomplete.",
+    );
+    push_check_status(
+        &mut report,
+        "Established TCP connections",
+        established_incomplete,
+        established_empty,
+        "The established-connection inventory completed; review any displayed entries.",
+        "No established TCP connections were reported.",
     );
     report
 }
@@ -53,26 +73,48 @@ fn append_inventory(
     report: &mut Report,
     arguments: &[&str],
     exclude_system_listeners: bool,
+    visibility_limited: bool,
     note_prefix: &str,
     empty_note: &str,
     incomplete_note: &str,
     capped_note: &str,
-) {
+) -> (bool, bool) {
     let output = match run_lsof(arguments) {
         Ok(output) => output,
         Err(()) => {
-            report.notes.push(incomplete_note.to_owned());
-            return;
+            mark_incomplete(report, incomplete_note);
+            return (true, false);
         }
     };
 
     let successful = output.success;
+    let valid_utf8 = std::str::from_utf8(&output.stdout).is_ok();
     let inventory = collect_rows(&output.stdout, exclude_system_listeners);
-    if !successful {
-        report.notes.push(incomplete_note.to_owned());
+    let mut incomplete = !successful || !valid_utf8 || !inventory.recognized || inventory.capped;
+    if visibility_limited {
+        incomplete = true;
     }
-    if inventory.rows.is_empty() {
-        if successful {
+    if !successful {
+        mark_incomplete(report, incomplete_note);
+    }
+    if !valid_utf8 {
+        mark_incomplete(
+            report,
+            "The socket inventory returned non-UTF-8 output; results may be incomplete.",
+        );
+    }
+    if !inventory.recognized {
+        mark_incomplete(
+            report,
+            "The socket inventory did not return a recognized lsof header.",
+        );
+    }
+    if visibility_limited {
+        report.truncated = true;
+    }
+    let empty = !inventory.observed_rows;
+    if empty {
+        if successful && inventory.recognized {
             report.notes.push(empty_note.to_owned());
         }
     } else {
@@ -87,8 +129,9 @@ fn append_inventory(
             .push(limited_text(&note, MAX_NOTE_CHARS.saturating_sub(1)));
     }
     if inventory.capped {
-        report.notes.push(capped_note.to_owned());
+        mark_incomplete(report, capped_note);
     }
+    (incomplete, empty)
 }
 
 fn run_lsof(arguments: &[&str]) -> Result<super::process::BoundedCommandOutput, ()> {
@@ -106,10 +149,12 @@ fn collect_rows(output: &[u8], exclude_system_listeners: bool) -> SocketRows {
 
     let mut rows = Vec::new();
     let mut capped = false;
+    let mut observed_rows = false;
     for line in data_lines {
         if line.trim().is_empty() {
             continue;
         }
+        observed_rows = true;
         if exclude_system_listeners && is_ignored_listener(line) {
             continue;
         }
@@ -135,6 +180,8 @@ fn collect_rows(output: &[u8], exclude_system_listeners: bool) -> SocketRows {
         header,
         rows,
         capped,
+        recognized: has_header,
+        observed_rows,
     }
 }
 
@@ -168,4 +215,37 @@ fn safe_row(line: &str) -> (String, bool) {
         sanitized.to_owned()
     };
     (row, capped)
+}
+
+fn push_check_status(
+    report: &mut Report,
+    check: &'static str,
+    incomplete: bool,
+    empty: bool,
+    completed_summary: &'static str,
+    empty_summary: &'static str,
+) {
+    let (outcome, summary) = if incomplete {
+        (
+            CheckOutcome::Incomplete,
+            "Coverage could not be completed; see scan notes.",
+        )
+    } else if empty {
+        (CheckOutcome::Clear, empty_summary)
+    } else {
+        (CheckOutcome::Clear, completed_summary)
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Network Connections",
+        check,
+        outcome,
+        summary,
+    });
+}
+
+fn mark_incomplete(report: &mut Report, note: &str) {
+    report.truncated = true;
+    if !report.notes.iter().any(|existing| existing == note) {
+        report.notes.push(note.to_owned());
+    }
 }

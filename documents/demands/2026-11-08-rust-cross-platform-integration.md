@@ -2034,3 +2034,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Section 20 的 Rust CLI 现分别为默认网关、Wi-Fi 网络名和 ARP 重复 MAC 检查输出 CLEAR、REVIEW 或 INCOMPLETE。成功但无网关/SSID 及空 ARP 表保持为正常信息状态；查询不可用、非零退出、非 UTF-8 输出或非空且无法识别 MAC 的 ARP 输出标记不完整。
 - 即使命令非零退出或含无效 UTF-8，仍解析可读 ARP 输出并保留重复 MAC 线索及原 medium/-4 评分；状态摘要不包含 IP、MAC、SSID 或网关值。已有网关/Wi-Fi/ARP notes、40 行展示上限、命令超时及输出上限保持不变，不新增共享 Material/export schema 字段。
 - 验证：定向 Rustfmt、`git diff --check`、规划校验与锁定离线 macOS host Cargo check。未运行测试、实际 route/ipconfig/arp 查询、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-21-rust-migration-batch-116-machunt-network-neighborhood-status/`。
+
+## 2026-11-21 Batch 117 Machunt 网络连接覆盖状态
+
+- Section 8 的 Rust CLI 现分别为 TCP listening sockets 与 established connections 输出 CLEAR 或 INCOMPLETE。只有受支持的 `lsof` `COMMAND` header、成功退出、完整 UTF-8 输出和未触发显示上限时才能确认查询完成；命令不可用/失败、非 root 可见性受限、无法识别 header、非 UTF-8 输出及 40 行/384 字符上限均标记不完整。失败命令的部分 socket rows 仍保留。
+- 可见 socket 仍只是 section 8 清单信息，不新增风险 finding 或扣分。root 模式继续过滤四类系统 listener，保留 5 秒命令超时、每输出流 1 MiB、每类最多 40 行与单条 384 字符限制；状态摘要不重复进程名、端口或地址。该 collector 仍仅用于 standalone CLI，app-integration 路径未改变。
+- 锁定离线 macOS host Cargo check、定向 Rustfmt、`git diff --check` 和规划校验通过；未运行测试、实际 lsof 查询、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-21-rust-migration-batch-117-machunt-network-connection-status/`。
