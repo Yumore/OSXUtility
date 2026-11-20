@@ -21,6 +21,7 @@
 - Locked offline local Intel macOS Release build passed for `app-unified` and `finder-uninstall-extension` in 22m48s; the packager assembled a dated local `.app`.
 - Artifact review passed for all three x86_64 executables (main GUI, menu helper, Finder extension), all three `Info.plist` files, and `codesign --verify --deep --strict`. The 139 MiB app is ad-hoc signed. The packager found 72 missing Cargo dependency license files and marks it local-preview-only.
 - Independent review confirmed the existing signature categories and suspicious-path penalties are preserved; Developer ID publishers require review; incomplete coverage takes precedence without dropping findings; RunAtLoad adds context only; finding truncation retains penalties; status model access remains macOS-cfg guarded; shared scan behavior changes only for rejecting an empty HOME, with skipped-item warning reporting limited to Machunt.
+- Committed Batch 122 as `ac0247647f21eda85bddfcd429604f80dc495a23` and pushed to `origin/main`; `git ls-remote` returned the same hash. The pre-existing `release_package.rs` edit remains unstaged and outside the batch.
 
 ### Test Results
 | Test | Expected | Actual | Status |

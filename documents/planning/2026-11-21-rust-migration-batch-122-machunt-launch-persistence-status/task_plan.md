@@ -4,7 +4,7 @@
 Report complete, review-needed, or incomplete outcomes for Machunt section 2 LaunchAgent/LaunchDaemon scans through the shared Rust report, CLI, and localized Material UI while preserving existing scan scope and findings.
 
 ## Next Step
-Stage only the Batch 122 source and documentation files, commit them, push under the existing authorization, and confirm the remote hash.
+Continue the Rust migration by selecting the next Machunt coverage gap from the Batch 118 standalone CLI audit.
 
 ## Current Phase
 Phase 5: Delivery
@@ -40,8 +40,8 @@ Phase 5: Delivery
 ### Phase 5: Delivery
 - [x] Update the migration demand document and planning log
 - [x] Review only task files and preserve unrelated worktree changes
-- [ ] Commit the batch, push under existing authorization, and verify remote synchronization
-- **Status:** in_progress
+- [x] Commit the batch, push under existing authorization, and verify remote synchronization
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
