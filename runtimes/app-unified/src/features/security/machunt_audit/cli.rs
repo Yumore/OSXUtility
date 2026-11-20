@@ -202,8 +202,9 @@ Options:\n\
 Text is always written as machunt_report_<timestamp>.txt. JSON keeps the Machunt Bash v2 \
 top-level and finding field names. Rust maps critical/warning/info to crit/med/low, sets \
 high to 0, maps category to module, and joins title/detail into message. Score and grade \
-use the Rust scanner's scoring semantics. JSON is withheld if findings are incomplete, \
-truncated, or hidden, because complete legacy counts cannot then be formed. Files are \
+use the Rust scanner's scoring semantics. JSON is withheld when findings are incomplete, \
+truncated, or hidden, or when any recorded check is incomplete. Complete legacy counts \
+cannot then be formed. Files are \
 created exclusively; existing files are never overwritten. Native switches only suppress \
 the matching Rust collector when --app-integration is also set. Bash v2 JSON cannot encode \
 skipped-check notes; consult the always-written text report for integration-mode skips."
@@ -397,9 +398,17 @@ fn bash_v2_json(
     identity: &MachineIdentity,
     redact: bool,
 ) -> Result<String, String> {
-    if report.truncated || report.other_findings != 0 || report.deep_log_incomplete {
+    let incomplete_check = report
+        .check_statuses
+        .iter()
+        .any(|status| status.outcome == super::CheckOutcome::Incomplete);
+    if report.truncated
+        || report.other_findings != 0
+        || report.deep_log_incomplete
+        || incomplete_check
+    {
         return Err(
-            "Bash-compatible JSON was not written: the Rust scan contains incomplete, truncated, or hidden findings, so legacy counts would be incomplete. The text/HTML reports contain the available results."
+            "Bash-compatible JSON was not written: the Rust scan contains incomplete checks, truncated or hidden findings, or incomplete deep-log results, so legacy counts would be incomplete. The text/HTML reports contain the available results."
                 .to_owned(),
         );
     }

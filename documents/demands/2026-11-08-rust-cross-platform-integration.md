@@ -2040,3 +2040,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Section 8 的 Rust CLI 现分别为 TCP listening sockets 与 established connections 输出 CLEAR 或 INCOMPLETE。只有受支持的 `lsof` `COMMAND` header、成功退出、完整 UTF-8 输出和未触发显示上限时才能确认查询完成；命令不可用/失败、非 root 可见性受限、无法识别 header、非 UTF-8 输出及 40 行/384 字符上限均标记不完整。失败命令的部分 socket rows 仍保留。
 - 可见 socket 仍只是 section 8 清单信息，不新增风险 finding 或扣分。root 模式继续过滤四类系统 listener，保留 5 秒命令超时、每输出流 1 MiB、每类最多 40 行与单条 384 字符限制；状态摘要不重复进程名、端口或地址。该 collector 仍仅用于 standalone CLI，app-integration 路径未改变。
 - 锁定离线 macOS host Cargo check、定向 Rustfmt、`git diff --check` 和规划校验通过；未运行测试、实际 lsof 查询、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-21-rust-migration-batch-117-machunt-network-connection-status/`。
+
+
+## 2026-11-21 Batch 118 Machunt JSON 不完整检查门控
+
+- Rust 独立 CLI 的 Bash v2 兼容 JSON 现会在任一已记录 `CheckStatus` 为 `INCOMPLETE` 时拒绝生成；原有 finding 截断/隐藏、deep-log 不完整保护保持不变，防止缺少覆盖状态字段的 legacy JSON 仍呈现为完整的分数和计数。
+- JSON 字段与 schema 未更改。已有文本报告及用户请求的 HTML 报告仍写出可用结果与检查状态，随后 CLI 返回 JSON 未写出的错误；只覆盖当前已有结构化状态的检查，尚未状态化的 collectors 和 app-integration 跳过项仍是后续迁移差异。`machunt.sh` 与 MIT 许可继续保留。
+- 定向 `rustfmt --check`、`git diff --check`、规划校验及 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，保留既有 dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、Machunt 实际扫描、GUI 或 Windows/Linux 构建和运行验证。
