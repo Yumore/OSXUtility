@@ -3957,7 +3957,8 @@ impl UnifiedApp {
         else {
             return;
         };
-        let message = if machunt_audit::accept_baseline(&snapshot).is_ok() {
+        let accepted = machunt_audit::accept_baseline(&snapshot).is_ok();
+        let message = if accepted {
             "Current persistence and login-item state was saved as the new Machunt baseline."
         } else {
             "The current persistence baseline could not be updated."
@@ -3973,6 +3974,27 @@ impl UnifiedApp {
                 )
             });
             report.notes.push(message.to_owned());
+            #[cfg(target_os = "macos")]
+            if accepted {
+                if let Some(status) = report
+                    .check_statuses
+                    .iter_mut()
+                    .find(|status| status.check == "Saved item comparison")
+                {
+                    match status.outcome {
+                        machunt_audit::CheckOutcome::Finding => {
+                            status.summary = "The baseline was updated; previously found additions remain for review.";
+                        }
+                        machunt_audit::CheckOutcome::Incomplete if report.truncated => {
+                            status.summary = "The baseline was updated, but scan results remain incomplete; see scan notes.";
+                        }
+                        _ => {
+                            status.outcome = machunt_audit::CheckOutcome::Clear;
+                            status.summary = "The current persistence and login-item state was saved as the new Machunt baseline.";
+                        }
+                    }
+                }
+            }
         }
     }
 

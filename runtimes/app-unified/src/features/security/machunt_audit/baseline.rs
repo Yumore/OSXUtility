@@ -1,5 +1,5 @@
 use super::process::run_bounded_output;
-use super::{Finding, Report, MAX_DETAIL_CHARS, MAX_FINDINGS};
+use super::{CheckOutcome, CheckStatus, Finding, Report, MAX_DETAIL_CHARS, MAX_FINDINGS};
 use std::collections::BTreeSet;
 use std::fs::{self, DirEntry, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -33,6 +33,11 @@ pub(super) fn scan() -> Report {
                 "The current home directory is unavailable; the persistence baseline was skipped."
                     .to_owned(),
             );
+            push_check_status(
+                &mut report,
+                CheckOutcome::Incomplete,
+                "The persistence baseline was skipped because the current home directory is unavailable.",
+            );
             return report;
         }
         Err(SnapshotError::Incomplete) => {
@@ -40,29 +45,71 @@ pub(super) fn scan() -> Report {
                 "The current persistence or login-item inventory is incomplete; baseline comparison was skipped."
                     .to_owned(),
             );
+            push_check_status(
+                &mut report,
+                CheckOutcome::Incomplete,
+                "The persistence baseline comparison was skipped because the current inventory is incomplete.",
+            );
             return report;
         }
     };
     let current_items = current.iter().cloned().collect::<Vec<_>>();
     report.baseline_snapshot = Some(current_items.clone());
 
-    match read_baseline(&home) {
+    let (outcome, summary) = match read_baseline(&home) {
         Ok(None) => match write_baseline(&home, &current) {
-            Ok(()) => report.notes.push(
-                "The Machunt persistence and login-item baseline was created for future comparisons."
-                    .to_owned(),
-            ),
-            Err(_) => report.notes.push(
-                "The initial Machunt baseline could not be saved; use the action below to retry."
-                    .to_owned(),
-            ),
+            Ok(()) => {
+                report.notes.push(
+                    "The Machunt persistence and login-item baseline was created for future comparisons."
+                        .to_owned(),
+                );
+                (
+                    CheckOutcome::Clear,
+                    "The persistence baseline was created for future comparisons.",
+                )
+            }
+            Err(_) => {
+                report.notes.push(
+                    "The initial Machunt baseline could not be saved; use the action below to retry."
+                        .to_owned(),
+                );
+                (
+                    CheckOutcome::Incomplete,
+                    "The initial persistence baseline could not be saved; see scan notes.",
+                )
+            }
         },
-        Ok(Some(previous)) => compare_snapshots(&mut report, &previous, &current_items),
-        Err(_) => report.notes.push(
-            "The saved Machunt baseline could not be read safely; use the action below to replace it."
-                .to_owned(),
-        ),
-    }
+        Ok(Some(previous)) => {
+            let has_additions = compare_snapshots(&mut report, &previous, &current_items);
+            if report.truncated {
+                (
+                    CheckOutcome::Incomplete,
+                    "The persistence baseline findings reached a display limit; see scan notes.",
+                )
+            } else if has_additions {
+                (
+                    CheckOutcome::Finding,
+                    "New persistence or login items appeared since the saved baseline.",
+                )
+            } else {
+                (
+                    CheckOutcome::Clear,
+                    "No new persistence or login items appeared since the saved baseline.",
+                )
+            }
+        }
+        Err(_) => {
+            report.notes.push(
+                "The saved Machunt baseline could not be read safely; use the action below to replace it."
+                    .to_owned(),
+            );
+            (
+                CheckOutcome::Incomplete,
+                "The saved persistence baseline could not be read safely; see scan notes.",
+            )
+        }
+    };
+    push_check_status(&mut report, outcome, summary);
     report
 }
 
@@ -379,10 +426,11 @@ fn serialize_snapshot(items: &BTreeSet<String>) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn compare_snapshots(report: &mut Report, previous: &BTreeSet<String>, current: &[String]) {
+fn compare_snapshots(report: &mut Report, previous: &BTreeSet<String>, current: &[String]) -> bool {
     let current = current.iter().cloned().collect::<BTreeSet<_>>();
     let added = current.difference(previous).collect::<Vec<_>>();
     let removed = previous.difference(&current).collect::<Vec<_>>();
+    let has_additions = !added.is_empty();
     for item in &added {
         add_finding(report, item);
     }
@@ -407,11 +455,27 @@ fn compare_snapshots(report: &mut Report, previous: &BTreeSet<String>, current: 
                 .push("The Machunt baseline removal list reached its display limit.".to_owned());
         }
     }
+    has_additions
+}
+
+fn push_check_status(report: &mut Report, outcome: CheckOutcome, summary: &'static str) {
+    report.check_statuses.push(CheckStatus {
+        section: "Persistence baseline",
+        check: "Saved item comparison",
+        outcome,
+        summary,
+    });
 }
 
 fn add_finding(report: &mut Report, item: &str) {
     report.score_penalty = report.score_penalty.saturating_add(FINDING_SCORE_PENALTY);
     if report.findings.len() >= MAX_FINDINGS {
+        if report.other_findings == 0 {
+            report.notes.push(
+                "The Machunt baseline findings reached the display limit; additional new items are hidden."
+                    .to_owned(),
+            );
+        }
         report.other_findings = report.other_findings.saturating_add(1);
         report.truncated = true;
         return;

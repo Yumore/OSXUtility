@@ -2062,3 +2062,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Material UI 展示本地化的 Section 16 状态、发现标题/类别/来源和不完整说明，覆盖简体中文、繁体中文、英语。通用截断提示改为说明报告可能不完整或达到安全/显示上限，避免把元数据错误误报为 300 条发现项上限。CLI 文本/HTML 复用结构化状态；JSON schema 未变，现有 INCOMPLETE 门控生效。
 - 扫描仍与上游脚本一致仅在非 `app-integration` 模式运行；`machunt.sh` 与 MIT 声明保留。Batch 120 补齐的是 Section 16 覆盖状态，不代表 Machunt 其余报告章节、整体 Rust 功能对等、旧语言可达性审查或 Windows/Linux 运行验证已完成。
 - 定向 Rustfmt、`git diff --check`、规划格式校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、真实下载目录扫描、GUI 或非 macOS 目标构建/运行验证。实现记录见 `documents/planning/2026-11-21-rust-migration-batch-120-machunt-quarantine-status/`。
+
+## 2026-11-21 Batch 121 Machunt 持久化基线状态
+
+- Machunt Section 17 的 Rust 扫描现通过共享 `CheckStatus` 输出 CLEAR、REVIEW 或 INCOMPLETE。首次完整清单成功保存、后续无新增（仅有移除也视为正常信息）为 CLEAR；发现新增持久化/登录项为 REVIEW；HOME/清单不完整、基线读取或写入失败、finding 显示上限触发为 INCOMPLETE。保留原有新增项 findings、每项评分扣分、移除说明和基线文件更新行为。
+- Material 报告新增基线状态行及三语文案；上限提示也提供简中、繁中和英语。用户接受当前基线后，状态同步更新：成功替换不可读/无法写入的基线可转 CLEAR；既有新增 finding 仍保持 REVIEW，截断结果仍保持 INCOMPLETE。CLI 文本/HTML 通过已有状态 renderer 展示，JSON schema 不变。
+- 状态字段属于 macOS-only Machunt collector；跨平台 Material 显示与主界面接受操作中的状态访问均置于 macOS cfg guard。app-integration 扫描仍跳过独立脚本基线章节。
+- 验证：本机 `x86_64-apple-darwin` 锁定离线 Release 编译 `app-unified` 与 Finder 扩展通过，随后组装本机 `.app`，检查三个可执行文件均为 x86_64、plist 有效且 ad-hoc 签名验证通过；包内有 72 个 Cargo 依赖缺少许可证文件，因此仅本机预览。Rustfmt 对语言、基线和 Material 文件通过；`main.rs` 全文件存在既有排序/格式差异，本批修改区无 formatter diff。`git diff --check` 与规划格式校验通过。未运行测试、启动 GUI、实际基线文件读写或 Windows/Linux 目标构建/运行验证。实现和限制详见 `documents/planning/2026-11-21-rust-migration-batch-121-machunt-baseline-status/`。

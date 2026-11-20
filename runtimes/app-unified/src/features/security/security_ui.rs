@@ -217,6 +217,9 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "The Machunt baseline removal list reached its display limit." => {
             "machunt_baseline_removed_capped"
         }
+        "The Machunt baseline findings reached the display limit; additional new items are hidden." => {
+            "machunt_baseline_findings_capped"
+        }
         "Current persistence and login-item state was saved as the new Machunt baseline." => {
             "machunt_baseline_updated"
         }
@@ -318,6 +321,18 @@ fn is_recent_quarantine_incomplete_note(note: &str) -> bool {
             | "The Rust recent-download quarantine scan reached a safety limit; results may be incomplete."
             | "The recent-download quarantine findings reached the display limit; additional items are hidden."
             | "Some recent-download quarantine metadata could not be inspected safely."
+    )
+}
+
+fn is_baseline_incomplete_note(note: &str) -> bool {
+    matches!(
+        note,
+        "The current home directory is unavailable; the persistence baseline was skipped."
+            | "The current persistence or login-item inventory is incomplete; baseline comparison was skipped."
+            | "The initial Machunt baseline could not be saved; use the action below to retry."
+            | "The saved Machunt baseline could not be read safely; use the action below to replace it."
+            | "The current persistence baseline could not be updated."
+            | "The Machunt baseline findings reached the display limit; additional new items are hidden."
     )
 }
 
@@ -992,24 +1007,41 @@ impl UnifiedApp {
                     );
                     let tcc_coverage_incomplete =
                         report.notes.iter().any(|note| is_tcc_incomplete_note(note));
-                    if let Some(status) = report
-                        .check_statuses
-                        .iter()
-                        .find(|status| status.check == "Quarantined executables")
+                    #[cfg(target_os = "macos")]
                     {
-                        let (key, color) = match status.outcome {
-                            machunt_audit::CheckOutcome::Clear => {
-                                ("machunt_quarantine_status_clear", app_material::success())
-                            }
-                            machunt_audit::CheckOutcome::Finding => {
-                                ("machunt_quarantine_status_review", app_material::warning())
-                            }
-                            machunt_audit::CheckOutcome::Incomplete => (
+                        for (check, clear_key, review_key, incomplete_key) in [
+                            (
+                                "Quarantined executables",
+                                "machunt_quarantine_status_clear",
+                                "machunt_quarantine_status_review",
                                 "machunt_quarantine_status_incomplete",
-                                app_material::warning(),
                             ),
-                        };
-                        ui.colored_label(color, text(key));
+                            (
+                                "Saved item comparison",
+                                "machunt_baseline_status_clear",
+                                "machunt_baseline_status_review",
+                                "machunt_baseline_status_incomplete",
+                            ),
+                        ] {
+                            if let Some(status) = report
+                                .check_statuses
+                                .iter()
+                                .find(|status| status.check == check)
+                            {
+                                let (key, color) = match status.outcome {
+                                    machunt_audit::CheckOutcome::Clear => {
+                                        (clear_key, app_material::success())
+                                    }
+                                    machunt_audit::CheckOutcome::Finding => {
+                                        (review_key, app_material::warning())
+                                    }
+                                    machunt_audit::CheckOutcome::Incomplete => {
+                                        (incomplete_key, app_material::warning())
+                                    }
+                                };
+                                ui.colored_label(color, text(key));
+                            }
+                        }
                     }
                     let mut tcc_grant_notes = Vec::new();
                     for note in &report.notes {
@@ -1017,6 +1049,7 @@ impl UnifiedApp {
                             tcc_grant_notes.push(note);
                         } else if is_tcc_incomplete_note(note)
                             || is_recent_quarantine_incomplete_note(note)
+                            || is_baseline_incomplete_note(note)
                         {
                             ui.colored_label(
                                 app_material::warning(),
