@@ -2537,6 +2537,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_thinking_toggle_shortcut_hint" => ["切换本会话思考内容显示：{toggle}。", "切換此工作階段的思考內容顯示：{toggle}。", "Toggle thinking blocks for this session: {toggle}."],
         "agent_chat_clipboard_paste_image_shortcut_hint" => ["粘贴图片：{paste}；剪贴板没有图片时粘贴文本。", "貼上圖片：{paste}；剪貼簿沒有圖片時貼上文字。", "Paste an image with {paste}; paste text when the clipboard has no image."],
         "agent_chat_external_editor_shortcut_hint" => ["在外部编辑器编辑草稿：{edit}；返回后仅替换未更改的当前草稿，不会发送。", "在外部編輯器編輯草稿：{edit}；返回後僅取代未變更的目前草稿，不會傳送。", "Edit the draft externally with {edit}; on return, replace only the unchanged current draft. Nothing is sent."],
+        "agent_chat_message_follow_up_shortcut_hint" => ["发送或排队后续消息：{follow_up}。", "傳送或排隊後續訊息：{follow_up}。", "Send while idle or queue a follow-up during a run: {follow_up}."],
         "agent_chat_external_editor_running" => ["正在外部编辑器中编辑草稿…", "正在外部編輯器中編輯草稿…", "Editing the draft in the external editor…"],
         "agent_chat_external_editor_applied" => ["已将外部编辑器内容放回草稿；尚未发送。", "已將外部編輯器內容放回草稿；尚未傳送。", "External editor changes are back in the draft; nothing has been sent."],
         "agent_chat_external_editor_stale" => ["编辑期间会话或草稿已更改，未覆盖当前草稿。", "編輯期間工作階段或草稿已變更，未覆蓋目前草稿。", "The session or draft changed while editing; the current draft was kept."],

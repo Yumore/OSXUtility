@@ -750,3 +750,10 @@
 - Review confirmed the settings override forms follow the existing parser, the configured executable is not interpreted as shell syntax, failure/nonzero exit leaves the draft intact, temporary data is removed when the worker exits, edited output must be valid UTF-8, and editor callbacks are marked as ordinary editor changes rather than extension edits. Linux without a terminal and non-blocking GUI editor commands require a configured waiting editor wrapper.
 - Focused Rust formatting, `git diff --check`, planning validation, and locked offline macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed with existing Android/Homebrew dead-code and `block 0.1.6` future-compatibility warnings. No tests, GUI, actual external editor launch, or Windows/Linux target/runtime checks were run.
 - Upstream reference: `bigfish1913/pi-rust` commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT), already recorded in `LICENSES/third-party/`.
+
+## 2026-11-20 Batch 83 Material follow-up keybinding
+
+- Material now honors pinned pi-rust `app.message.followUp` overrides and defaults (Alt+Enter; Windows also Ctrl+Q). It sends while idle and queues a follow-up while a response is running, using existing Material submission paths and guards.
+- `/hotkeys` reports the effective binding in Simplified Chinese, Traditional Chinese, and English. Shortcut events are consumed before multiline editing so Alt+Enter does not insert a newline.
+- Focused Rust formatting, `git diff --check`, independent review, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings remain. No tests, GUI/runtime, or Windows/Linux target/runtime validation were performed.
+- Upstream reference: `bigfish1913/pi-rust` commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT), already recorded in `LICENSES/third-party/`. Details: `documents/planning/2026-11-20-rust-migration-batch-83-pi-followup-keybinding/`.

@@ -1471,6 +1471,15 @@ impl AgentChatPanel {
             if thinking_toggle_requested {
                 self.toggle_session_thinking_visibility();
             }
+            let follow_up_shortcut_requested = composer_enabled
+                && composer_focused
+                && chat_shortcut_overlays_closed
+                && !self.model_picker_requested
+                && !self.thinking_picker_requested
+                && self.external_editor_task.is_none()
+                && self.chat_key_bindings.as_ref().is_some_and(|bindings| {
+                    ui.input_mut(|input| bindings.consume_message_follow_up(input))
+                });
             let clipboard_paste_requested = composer_enabled
                 && composer_focused
                 && self.supports_image_input()
@@ -1562,6 +1571,15 @@ impl AgentChatPanel {
                     "agent_chat_image_model_unsupported",
                 ));
             }
+            let can_queue = self.running
+                && (!self.input.trim().is_empty()
+                    || !self.attachments.is_empty()
+                    || !self.text_attachments.is_empty())
+                && !clipboard_paste_pending
+                && (self.attachments.is_empty() || self.supports_image_input())
+                && self.oauth_busy.is_none()
+                && self.pending_queue_submission.is_none()
+                && !self.queue_clear_pending;
             ui.horizontal(|ui| {
                 if self.running {
                     ui.spinner();
@@ -1574,14 +1592,6 @@ impl AgentChatPanel {
                             let _ = client.abort();
                         }
                     }
-                    let can_queue = (!self.input.trim().is_empty()
-                        || !self.attachments.is_empty()
-                        || !self.text_attachments.is_empty())
-                        && !clipboard_paste_pending
-                        && (self.attachments.is_empty() || self.supports_image_input())
-                        && self.oauth_busy.is_none()
-                        && self.pending_queue_submission.is_none()
-                        && !self.queue_clear_pending;
                     if ui
                         .add_enabled(
                             can_queue,
@@ -1628,6 +1638,13 @@ impl AgentChatPanel {
                     }
                 }
             });
+            if follow_up_shortcut_requested {
+                if self.running && can_queue {
+                    self.queue_message(app_agent::ChatQueueKind::FollowUp, language);
+                } else if !self.running && can_send {
+                    self.send(language);
+                }
+            }
             let send_shortcut_pressed = composer_response.has_focus()
                 && can_send
                 && ui.input_mut(|input| {
@@ -4115,6 +4132,9 @@ impl AgentChatPanel {
                 let external_editor = bindings
                     .external_editor_label()
                     .unwrap_or_else(|| disabled.to_owned());
+                let follow_up = bindings
+                    .message_follow_up_label()
+                    .unwrap_or_else(|| disabled.to_owned());
                 let model_cycle_hint =
                     language::text(language, "agent_chat_model_cycle_shortcut_hint")
                         .replace("{forward}", &forward)
@@ -4134,8 +4154,11 @@ impl AgentChatPanel {
                 let external_editor_hint =
                     language::text(language, "agent_chat_external_editor_shortcut_hint")
                         .replace("{edit}", &external_editor);
+                let follow_up_hint =
+                    language::text(language, "agent_chat_message_follow_up_shortcut_hint")
+                        .replace("{follow_up}", &follow_up);
                 let markdown = format!(
-                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
+                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
@@ -4145,7 +4168,8 @@ impl AgentChatPanel {
                     thinking_cycle_hint,
                     thinking_toggle_hint,
                     clipboard_paste_image_hint,
-                    external_editor_hint
+                    external_editor_hint,
+                    follow_up_hint
                 );
                 let mut rendered = MarkdownMessage::new();
                 rendered.set_content(&markdown);

@@ -427,3 +427,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Tracked source-family counts remain Rust 769, JS/TS 553, PowerShell 227 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. These counts include upstream/support/packaging and are not a migration percentage.
 - The project is still not fully migrated. Kudu feature coverage, pi-rust TUI/extensions, Cleaner Plus workflows, Android CleanAD recipe execution/device evidence, Windows/Linux builds/runtime evidence, and whole-project legacy reachability review remain open. No legacy source was removed.
 - Focused Rust formatting, `git diff --check`, and locked/offline macOS host `app-unified` Cargo check passed. Existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings remain. No tests, GUI/runtime, device, or Windows/Linux target validation was performed. Detailed scope and limits are recorded under `documents/planning/2026-11-20-rust-migration-batch-82-posix-manual-kud/`.
+
+## 2026-11-20 Batch 83 Rust migration status
+
+- This batch adds one pi-rust keyboard action to the Rust Material UI. It does not remove or rewrite legacy components, so source-family counts and cleanup decisions are unchanged.
+- The whole-project legacy reachability review remains open; no Swift/C#/Python or other non-Rust source was deleted based on this feature slice. See `documents/planning/2026-11-20-rust-migration-batch-83-pi-followup-keybinding/` for implementation and validation scope.

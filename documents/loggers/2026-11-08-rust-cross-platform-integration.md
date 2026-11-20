@@ -958,3 +958,10 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Static source comparison found all 19 former modes in the Rust parser and `run()` dispatcher. The active release path deploys the Rust GUI/CLI and did not call the shim. This cleanup does not complete migration of PowerShell build scripts, other compatibility entry points, archived implementations, or upstream sources.
 - Current tracked source-family inventory: Rust 758, JS/TS 553, PowerShell-family 227, Python 3, shell 4, CMD/BAT 1, Swift 0, C# 0. Counts include upstream/support code and are not a migration percentage.
 - `git diff --check`, mode mapping/dispatch comparison, checksum ordering, and stale-path checks passed. No tests, build, PowerShell execution, or Windows target validation was run; external script consumers and Windows runtime behavior remain unverified. See `documents/planning/2026-11-20-rust-migration-batch-74-defender-cli-entry/`.
+
+## 2026-11-20 Batch 83 Rust migration status
+
+- Added the pi-rust follow-up message action to the Rust Material chat, including configured shortcut overrides and three-language `/hotkeys` text. This changes behavior in the shared Rust UI; Windows/Linux target and runtime behavior still need platform validation.
+- Source-family counts are unchanged by this feature-only batch: Rust 769, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. These counts include upstream/support/packaging files and are not a migration percentage.
+- Kudu scanner coverage, remaining pi-rust TUI/extensions, Cleaner Plus workflows, Android CleanAD recipe execution/device evidence, cross-platform target validation, and whole-project legacy reachability review remain open. No legacy source was removed.
+- Focused formatting, diff check, independent review, and locked/offline macOS host Cargo check passed. No tests, UI/runtime, or Windows/Linux target/runtime checks were run. Details: `documents/planning/2026-11-20-rust-migration-batch-83-pi-followup-keybinding/`.

@@ -1915,3 +1915,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 当前历史 schema 与文件存储未变化。本批不迁移 Windows 专属 App Space 手动扫描、清理回执或删除日志，也未删除任何 legacy/upstream 源码。
 - 定向 Rustfmt、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；编译保留已有 Android/Homebrew dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI/运行时或设备验证；Windows/Linux target 及运行验证仍未覆盖。详见 `documents/planning/2026-11-20-rust-migration-batch-82-posix-manual-kud/`。
 - 整体 Rust 迁移、pi-rust/Cleaner Plus/Android 功能对等、跨平台 target 验收与旧语言可达性审查仍未完成。
+
+## 2026-11-20 Batch 83 pi-rust 后续消息快捷键
+
+- egui Material 聊天区接入 `app.message.followUp`：默认 Alt+Enter，Windows 另有 Ctrl+Q；空闲时发送，生成中时排入后续消息队列。用户配置覆盖和 `/hotkeys` 简中、繁中、英语提示均已支持。
+- macOS host 锁定离线 Cargo check、定向 Rustfmt、`git diff --check` 与独立复核通过；未运行测试、GUI/键盘运行验证或 Windows/Linux target/运行验证。详见 `documents/planning/2026-11-20-rust-migration-batch-83-pi-followup-keybinding/`。
+- 本批不删除旧语言组件；整体迁移与跨平台验收仍未完成。
