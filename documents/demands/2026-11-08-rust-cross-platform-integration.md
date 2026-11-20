@@ -2047,3 +2047,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Rust 独立 CLI 的 Bash v2 兼容 JSON 现会在任一已记录 `CheckStatus` 为 `INCOMPLETE` 时拒绝生成；原有 finding 截断/隐藏、deep-log 不完整保护保持不变，防止缺少覆盖状态字段的 legacy JSON 仍呈现为完整的分数和计数。
 - JSON 字段与 schema 未更改。已有文本报告及用户请求的 HTML 报告仍写出可用结果与检查状态，随后 CLI 返回 JSON 未写出的错误；只覆盖当前已有结构化状态的检查，尚未状态化的 collectors 和 app-integration 跳过项仍是后续迁移差异。`machunt.sh` 与 MIT 许可继续保留。
 - 定向 `rustfmt --check`、`git diff --check`、规划校验及 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，保留既有 dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、Machunt 实际扫描、GUI 或 Windows/Linux 构建和运行验证。
+
+## 2026-11-21 Batch 119 Machunt TCC 授权清单
+
+- Machunt Section 15 的 Rust 扫描现以固定 `/usr/bin/sqlite3 -readonly` 查询用户 TCC 数据库；仅在 root 运行时继续查询系统数据库。扫描先检查 SQLite journal header；WAL 模式只有在现有 `-wal` 和 `-shm` sidecar 均可读时才执行查询，缺失时标为 INCOMPLETE，避免 SQLite 为只读 WAL 访问创建辅助文件。查询设置 `temp_store=MEMORY`。SQL 保留 `auth_value > 0` 和 Bash 原有授权状态映射，服务与客户端先 hex 编码再严格解码，避免字段分隔符污染报告。
+- 每次查询有 10 秒超时、512 KiB stdout 上限和全局 200 条展示上限。超时、非零退出、输出/行/标识长度上限或畸形行都会将覆盖状态标记为 INCOMPLETE，同时保留可解码的部分行。缺少 sqlite3 和数据库不可读时仍保留原有覆盖扣分；正常授权只作为人工复核信息，不计入风险评分。
+- Material 报告将授权项放入默认展开的限高滚动列表，并本地化简中、繁中、英语的范围、说明和状态文案。CLI 文本/HTML 使用同一报告 notes 与结构化检查状态，CLI redaction 仍对 notes 生效；应用导出隐私提示补充说明报告可能包含 TCC 授权与应用标识。
+- 定向 Rustfmt、`git diff --check`、规划格式校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、真实 TCC 数据库查询、GUI 或 Windows/Linux target/运行验证。
+- `OSXUtility/Resources/machunt.sh` 与 MIT 声明继续保留；本批只补齐 TCC grants parity，Machunt 其他报告差异、整体 Rust 功能对等与 legacy 可达性审查仍未完成。实现细节见 `documents/planning/2026-11-21-rust-migration-batch-119-machunt-tcc-grants/`。

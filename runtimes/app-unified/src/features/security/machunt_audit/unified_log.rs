@@ -1,5 +1,6 @@
 use super::process::run_bounded_stdout_draining;
 use super::{Finding, Report};
+use std::ffi::OsStr;
 use std::time::Duration;
 
 const LOG_EXECUTABLE: &str = "/usr/bin/log";
@@ -15,13 +16,13 @@ pub(super) fn scan() -> Report {
         ..Report::default()
     };
     let arguments = [
-        "show",
-        "--style",
-        "syslog",
-        "--last",
-        "12h",
-        "--predicate",
-        LOG_PREDICATE,
+        OsStr::new("show"),
+        OsStr::new("--style"),
+        OsStr::new("syslog"),
+        OsStr::new("--last"),
+        OsStr::new("12h"),
+        OsStr::new("--predicate"),
+        OsStr::new(LOG_PREDICATE),
     ];
     let output = match run_bounded_stdout_draining(
         LOG_EXECUTABLE,

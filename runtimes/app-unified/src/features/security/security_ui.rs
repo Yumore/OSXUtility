@@ -1,9 +1,8 @@
-use crate::{
-    UnifiedApp, combined_scan_ui, community_signatures, defender_ui, definition_update_ui,
-    engine_settings_ui, loading, material_card, memory_automation, platform, rootkit_ui, security,
-    yara_ui,
-};
 use crate::machunt_audit;
+use crate::{
+    combined_scan_ui, community_signatures, defender_ui, definition_update_ui, engine_settings_ui,
+    loading, material_card, memory_automation, platform, rootkit_ui, security, yara_ui, UnifiedApp,
+};
 use app_core::defender_status::DefenderStatus;
 use eframe::egui;
 use std::path::PathBuf;
@@ -56,6 +55,21 @@ fn localized_launch_category(
 }
 
 fn localized_machunt_note(language: crate::language::Language, note: &str) -> String {
+    if let Some(entry) = note.strip_prefix("TCC grant: ") {
+        let fields = entry.split('\t').collect::<Vec<_>>();
+        if let [scope, service, client, authorization] = fields.as_slice() {
+            let scope = match *scope {
+                "User" => crate::language::text(language, "machunt_tcc_scope_user"),
+                "System" => crate::language::text(language, "machunt_tcc_scope_system"),
+                _ => *scope,
+            };
+            return crate::language::text(language, "machunt_tcc_grant_entry")
+                .replace("{scope}", scope)
+                .replace("{service}", service)
+                .replace("{client}", client)
+                .replace("{authorization}", authorization);
+        }
+    }
     if let Some(gateway) = note.strip_prefix("Default gateway: ") {
         return crate::language::text(language, "machunt_network_gateway")
             .replace("{gateway}", gateway);
@@ -219,9 +233,66 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "No obviously suspicious unified-log lines were found in the last 12 hours." => {
             "machunt_deep_log_no_matches"
         }
+        "The TCC SQLite query is unavailable; grant coverage is incomplete." => {
+            "machunt_tcc_query_unavailable"
+        }
+        "The TCC SQLite query could not run; grant coverage is incomplete." => {
+            "machunt_tcc_query_could_not_run"
+        }
+        "User TCC database is unreadable; grant coverage is incomplete." => {
+            "machunt_tcc_user_unreadable"
+        }
+        "System TCC database is unreadable; grant coverage is incomplete." => {
+            "machunt_tcc_system_unreadable"
+        }
+        "User TCC database cannot be queried safely without creating SQLite sidecars; grant coverage is incomplete." => {
+            "machunt_tcc_user_sidecars_unavailable"
+        }
+        "System TCC database cannot be queried safely without creating SQLite sidecars; grant coverage is incomplete." => {
+            "machunt_tcc_system_sidecars_unavailable"
+        }
+        "The TCC SQLite query timed out; available grant rows are partial." => {
+            "machunt_tcc_query_timeout"
+        }
+        "The TCC SQLite output reached its 512 KiB limit; available grant rows are partial." => {
+            "machunt_tcc_output_capped"
+        }
+        "The TCC SQLite query returned an error; available grant rows are partial." => {
+            "machunt_tcc_query_failed"
+        }
+        "Some TCC grant rows could not be decoded; results are incomplete." => {
+            "machunt_tcc_malformed_rows"
+        }
+        "TCC grant results reached the 200-row display limit; more rows may exist." => {
+            "machunt_tcc_rows_capped"
+        }
+        "A TCC grant identifier reached the display limit; results are incomplete." => {
+            "machunt_tcc_identifier_capped"
+        }
+        "No authorized TCC grants were returned from the readable databases." => {
+            "machunt_tcc_no_grants"
+        }
         _ => return note.to_owned(),
     };
     crate::language::text(language, key).to_owned()
+}
+
+fn is_tcc_incomplete_note(note: &str) -> bool {
+    matches!(
+        note,
+        "The TCC SQLite query is unavailable; grant coverage is incomplete."
+            | "The TCC SQLite query could not run; grant coverage is incomplete."
+            | "User TCC database is unreadable; grant coverage is incomplete."
+            | "System TCC database is unreadable; grant coverage is incomplete."
+            | "User TCC database cannot be queried safely without creating SQLite sidecars; grant coverage is incomplete."
+            | "System TCC database cannot be queried safely without creating SQLite sidecars; grant coverage is incomplete."
+            | "The TCC SQLite query timed out; available grant rows are partial."
+            | "The TCC SQLite output reached its 512 KiB limit; available grant rows are partial."
+            | "The TCC SQLite query returned an error; available grant rows are partial."
+            | "Some TCC grant rows could not be decoded; results are incomplete."
+            | "TCC grant results reached the 200-row display limit; more rows may exist."
+            | "A TCC grant identifier reached the display limit; results are incomplete."
+    )
 }
 
 fn localized_machunt_category(language: crate::language::Language, category: &str) -> String {
@@ -885,8 +956,35 @@ impl UnifiedApp {
                             )
                             .replace("{findings}", &report.findings.len().to_string()),
                     );
+                    let tcc_coverage_incomplete =
+                        report.notes.iter().any(|note| is_tcc_incomplete_note(note));
+                    let mut tcc_grant_notes = Vec::new();
                     for note in &report.notes {
-                        ui.small(localized_machunt_note(language, note));
+                        if note.starts_with("TCC grant: ") {
+                            tcc_grant_notes.push(note);
+                        } else if is_tcc_incomplete_note(note) {
+                            ui.colored_label(
+                                app_material::warning(),
+                                localized_machunt_note(language, note),
+                            );
+                        } else {
+                            ui.small(localized_machunt_note(language, note));
+                        }
+                    }
+                    if !tcc_grant_notes.is_empty() {
+                        let heading = text("machunt_tcc_grants")
+                            .replace("{count}", &tcc_grant_notes.len().to_string());
+                        egui::CollapsingHeader::new(heading)
+                            .default_open(true)
+                            .show(ui, |ui| {
+                                egui::ScrollArea::vertical()
+                                    .max_height(180.0)
+                                    .show(ui, |ui| {
+                                        for note in tcc_grant_notes {
+                                            ui.small(localized_machunt_note(language, note));
+                                        }
+                                    });
+                            });
                     }
                     if report.deep_log_incomplete {
                         ui.colored_label(
@@ -904,7 +1002,14 @@ impl UnifiedApp {
                         ui.colored_label(app_material::warning(), text("machunt_findings_limit"));
                     }
                     if report.findings.is_empty() && !report.truncated {
-                        ui.colored_label(app_material::success(), text("machunt_no_findings"));
+                        if tcc_coverage_incomplete {
+                            ui.colored_label(
+                                app_material::warning(),
+                                text("machunt_tcc_incomplete_no_findings"),
+                            );
+                        } else {
+                            ui.colored_label(app_material::success(), text("machunt_no_findings"));
+                        }
                     } else if report.findings.is_empty() {
                         ui.colored_label(
                             app_material::warning(),
@@ -1487,8 +1592,8 @@ impl UnifiedApp {
                             .replace("{status}", enabled(status.antivirus_enabled, language)),
                     );
                     ui.label(text("defender_status_realtime").replace(
-                                "{status}",
-                                enabled(status.real_time_protection_enabled, language),
+                        "{status}",
+                        enabled(status.real_time_protection_enabled, language),
                     ));
                     ui.small(
                         text("defender_status_signature_version").replace(

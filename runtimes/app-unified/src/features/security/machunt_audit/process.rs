@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -87,7 +88,7 @@ pub(super) fn run_bounded_output(
 
 pub(super) fn run_bounded_stdout_draining(
     executable: &str,
-    arguments: &[&str],
+    arguments: &[&OsStr],
     timeout: Duration,
     max_stdout_bytes: usize,
 ) -> Result<DrainedCommandOutput, &'static str> {
