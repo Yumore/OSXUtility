@@ -15,6 +15,7 @@
 - Scoped Rustfmt and `git diff --check` pass. Locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passes with existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings.
 - No tests, real filesystem scan, GUI run, or Windows/Linux target/runtime validation was performed.
 - The requested locked offline Release build completed in 20m58s. The Rust macOS packager created `dist/OSXUtility-Unified-Release-0.1.0-x86_64-20261121-local-batch125.app` (139 MiB); all three executables are x86_64, three Info.plists pass `plutil -lint`, and deep strict ad-hoc signature verification passes. The packager reports 72 missing Cargo dependency license files and labels the app local-preview-only.
+- Committed B125 as `984308405d80282115058c11706694f1f3fb2429`, pushed to `origin/main`, and verified `git ls-remote` returns the same commit. The unrelated `runtimes/app-integration/src/features/release/release_package.rs` edit remains unstaged.
 
 ### Test Results
 | Check | Expected | Actual | Status |

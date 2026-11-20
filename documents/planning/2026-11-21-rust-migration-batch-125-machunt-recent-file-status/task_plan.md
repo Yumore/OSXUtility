@@ -4,7 +4,7 @@
 Add explicit CLEAR, REVIEW, or INCOMPLETE status for Machunt section 12's recently modified sensitive-file scan, preserving its existing roots, filters, bounds, and inventory-only scoring behavior.
 
 ## Next Step
-Commit the reviewed B125 source and documentation, push under the existing authorization, and verify the remote commit.
+Continue the remaining Rust migration work in the next batch.
 
 ## Current Phase
 Phase 5: Delivery
@@ -40,8 +40,8 @@ Phase 5: Delivery
 - [x] Update the migration demand document and planning log
 - [x] Build/package the requested local macOS release app and inspect the artifact
 - [x] Review only task files and preserve unrelated worktree changes
-- [ ] Commit the batch, push under existing authorization, and verify remote synchronization
-- **Status:** pending
+- [x] Commit the batch, push under existing authorization, and verify remote synchronization
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
