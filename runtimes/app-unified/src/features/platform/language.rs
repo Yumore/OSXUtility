@@ -2650,6 +2650,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_tool_output_save_failed" => ["无法保存工具输出显示状态。", "無法儲存工具輸出顯示狀態。", "Could not save the tool output display setting."],
         "agent_chat_tool_bash_command_failed" => ["命令已完成，但返回了非零状态。", "命令已完成，但傳回非零狀態。", "Command completed with a nonzero exit code."],
         "agent_chat_tool_bash_command" => ["命令", "命令", "Command"],
+        "agent_chat_tool_bash_elapsed" => ["用时：{duration}", "耗時：{duration}", "Elapsed: {duration}"],
         "agent_chat_tool_bash_cancelled" => ["命令已取消。", "命令已取消。", "Command was cancelled."],
         "agent_chat_tool_bash_timeout" => ["命令已超时。", "命令已逾時。", "Command timed out."],
         "agent_chat_tool_bash_tool_failed" => ["Shell 执行失败。", "Shell 執行失敗。", "Shell execution failed."],

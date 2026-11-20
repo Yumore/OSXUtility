@@ -42,6 +42,8 @@ const MAX_EXTENSION_EDITOR_EDITS_PER_POLL: usize = 16;
 const MAX_EXTENSION_PANELS: usize = 128;
 const MAX_EXTENSION_PANEL_BYTES: usize = 1_048_576;
 const MAX_ACTIVE_TOOL_NAMES: usize = 1024;
+const MAX_ACTIVE_BASH_TOOL_TIMERS: usize = 256;
+const MAX_BASH_TOOL_CALL_ID_BYTES: usize = 4096;
 const MAX_ACTIVE_TOOL_NAME_BYTES: usize = 256 * 1024;
 const MAX_CHAT_THEMES: usize = 32;
 const MAX_CHAT_THEME_JSON_BYTES: usize = 128 * 1024;
@@ -117,6 +119,7 @@ pub struct ChatBashToolDetails {
     pub failure_kind: Option<ChatBashFailureKind>,
     pub output_truncated: bool,
     pub full_output_path: Option<String>,
+    pub execution_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2171,6 +2174,7 @@ fn parse_bash_tool_details(
         failure_kind,
         output_truncated,
         full_output_path,
+        execution_ms: None,
     })
 }
 
@@ -2576,6 +2580,7 @@ async fn run_chat(
     let mut extension_status_snapshot = None;
     let mut extension_panels_revision = None;
     let mut extension_panels_snapshot = None;
+    let mut bash_tool_started_at = HashMap::<String, std::time::Instant>::new();
     loop {
         if active_oauth.is_some() {
             let mut active = active_oauth.take().expect("active OAuth operation exists");
@@ -2816,6 +2821,7 @@ async fn run_chat(
                     ) => {}
                 },
                 result = active => {
+                    bash_tool_started_at.clear();
                     discard_pending_events(&mut upstream_events);
                     active_prompt = None;
                     reject_pending_tool_approvals(&approval_replies).await;
@@ -2886,6 +2892,14 @@ async fn run_chat(
                         if is_plan_todo_tool(&tool_name) {
                             continue;
                         }
+                        if tool_name.eq_ignore_ascii_case("bash")
+                            && tool_call_id.len() <= MAX_BASH_TOOL_CALL_ID_BYTES
+                            && (bash_tool_started_at.len() < MAX_ACTIVE_BASH_TOOL_TIMERS
+                                || bash_tool_started_at.contains_key(&tool_call_id))
+                        {
+                            bash_tool_started_at
+                                .insert(tool_call_id.clone(), std::time::Instant::now());
+                        }
                         let arguments = serde_json::to_string(&args).unwrap_or_else(|_| "{}".into());
                         let skill_name = chat_tool_skill_name(&tool_name, &arguments);
                         let is_skill = skill_name.is_some();
@@ -2955,6 +2969,14 @@ async fn run_chat(
                         result,
                         is_error,
                     }) => {
+                        let started_at = bash_tool_started_at.remove(&tool_call_id);
+                        let execution_ms = if tool_name.eq_ignore_ascii_case("bash") {
+                            started_at.map(|started| {
+                                started.elapsed().as_millis().min(u64::MAX as u128) as u64
+                            })
+                        } else {
+                            None
+                        };
                         if !is_error {
                             if let Some(update) = chat_plan_todo_update_from_tool_result(
                                 &tool_name,
@@ -2979,7 +3001,7 @@ async fn run_chat(
                             .and_then(serde_json::Value::as_bool)
                             .unwrap_or(false);
                         let details = result.details.clone();
-                        let execution = chat_tool_execution(
+                        let mut execution = chat_tool_execution(
                             tool_call_id,
                             tool_name,
                             arguments,
@@ -2988,6 +3010,9 @@ async fn run_chat(
                             output_markdown,
                             status,
                         );
+                        if let Some(details) = execution.bash_details.as_mut() {
+                            details.execution_ms = execution_ms;
+                        }
                         let _ = events.send(ChatEvent::ToolExecutionUpdated(execution));
                     }
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}

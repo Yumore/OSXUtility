@@ -1,4 +1,4 @@
-# 2026-11-20 Rust 跨平台整合 OSXUtility 与 AntiDefender
+# 2026-11-21 Rust 跨平台整合 OSXUtility 与 AntiDefender
 
 ## 目标
 
@@ -2100,3 +2100,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Machunt Section 9 的 Hosts、DNS 和网络代理清单现分别输出 CLEAR、REVIEW 或 INCOMPLETE。Hosts 自定义映射保留原 warning 发现与每项 4 分扣分；DNS/代理条目只供人工检查，不新增风险评分。文件/命令失败、非 UTF-8 数据、行/输出上限和隐藏发现会标记不完整，并保留能够解析的部分信息；`scutil` 非零退出时也保留 shell 管道原本可显示的部分 stdout。
 - Hosts 继续忽略默认本机映射和 `fetch-github-hosts` 管理块；DNS/proxy 继续使用 `scutil --dns`、`scutil --proxy`、5 秒命令时限、1 MiB 输出、24 行与 256 字符单行上限。Material 状态与错误提示提供简中/繁中/英语；CLI 文本/HTML 复用结构化状态，JSON 遇到 INCOMPLETE 状态沿用拒绝生成规则。Machunt Bash 副本和 MIT 声明保留。
 - 验证：定向 Rustfmt、`git diff --check`、15 个新增本地化键唯一性/三语静态检查及锁定离线 macOS host Cargo check 通过；存在既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、读取真实 Hosts 文件、执行 `scutil`、启动 GUI 或验证 Windows/Linux target。实现记录见 `documents/planning/2026-11-21-rust-migration-batch-126-machunt-network-hosts-status/`。
+
+## 2026-11-21 Batch 127 Pi Bash 工具运行时长
+
+- Rust Material Bash 工具卡在执行结束后显示耗时；`app-agent` 按工具调用 ID 记录单调时钟时长，最多跟踪 256 个活动调用，结束或对话结束后清除状态。仅显示大于 100 毫秒的结果，格式与固定版本 pi-rust 一致。
+- 时长通过现有工具更新事件传给 UI，简中、繁中和英语都有标签。历史记录没有可信耗时字段，因此继续留空；同一调用 ID 的新 Running 事件不会复用旧耗时。
+- 验证：定向 Rustfmt、`git diff --check`、本机 x86_64 macOS 锁定离线 release build、`.app` plist/嵌套签名/架构检查通过；未运行测试或 GUI。实现记录见 `documents/planning/2026-11-21-rust-migration-batch-127-pi-bash-execution-duration/`。

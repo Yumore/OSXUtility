@@ -1,4 +1,4 @@
-# 2026-11-20 Rust 跨平台整合记录
+# 2026-11-21 Rust 跨平台整合记录
 
 - 2026-11-19 Batch 32：将 Machunt 可选的最近 12 小时 macOS unified-log triage 接入原生 Rust 与 Material UI。查询固定参数、默认关闭，30 秒超时、1 MiB 排空式 stdout 上限、最多 40 行及每行 512 字符；部分结果有显式提示，匹配行只在当前报告内，自动化历史仅存摘要。锁定离线 macOS `app-unified` host Cargo check、定向格式检查、本地化静态检查、差异检查和 planning 校验通过。未运行测试、macOS 实际查询或 GUI。旧 Machunt 脚本保留，整体 Rust 迁移仍未完成。
 
@@ -1005,3 +1005,5 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Remaining migration gates include specialized pi-rust terminal controls and other TUI panels, Android CleanAD recipe execution/device evidence, Cleaner Plus workflows, Windows/Linux validation, and legacy-source reachability review. No legacy source was removed.
 - Focused formatting and locked offline macOS host Cargo check passed. No tests or GUI/runtime validation were run. Details: `documents/planning/2026-11-20-rust-migration-batch-89-bash-command-sum/`.
 - Implementation commit `16fbcd04` is pushed and verified on `origin/main`.
+
+- 2026-11-21 Batch 127 added transient Bash tool elapsed time to the egui Material card, with Simplified Chinese, Traditional Chinese, and English labels. Historical records remain without a duration; per-call tracking is capped at 256 active IDs. A macOS x86_64 release build succeeded after correcting a compile-time status-field reference. The local app bundle passed plist, x86_64 architecture, nested signature, and Mach-O UUID checks; 72 Cargo packages lack local license text, so the bundle is local preview only. No tests or GUI launch were performed.

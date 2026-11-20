@@ -1494,6 +1494,20 @@ impl AgentChatPanel {
                                     }
                                 }
                                 if let Some(details) = &execution.bash_details {
+                                    if let Some(milliseconds) =
+                                        details.execution_ms.filter(|value| *value > 100)
+                                    {
+                                        ui.weak(
+                                            language::text(
+                                                language,
+                                                "agent_chat_tool_bash_elapsed",
+                                            )
+                                            .replace(
+                                                "{duration}",
+                                                &format_bash_execution_elapsed(milliseconds),
+                                            ),
+                                        );
+                                    }
                                     if let Some(failure_kind) = details.failure_kind {
                                         let failure_key = match failure_kind {
                                             ChatBashFailureKind::CommandFailed => {
@@ -6843,6 +6857,11 @@ impl AgentChatPanel {
                                 if next.full_output_path.is_none() {
                                     next.full_output_path.clone_from(&current.full_output_path);
                                 }
+                                if next.execution_ms.is_none()
+                                    && execution.status != ChatToolExecutionStatus::Running
+                                {
+                                    next.execution_ms = current.execution_ms;
+                                }
                             }
                             let bash_completed_with_streamed_output = current.name == "bash"
                                 && execution.name == "bash"
@@ -8468,6 +8487,18 @@ fn with_export_extension(mut path: std::path::PathBuf, extension: &str) -> std::
         path.set_extension(extension);
     }
     path
+}
+
+fn format_bash_execution_elapsed(milliseconds: u64) -> String {
+    let duration = std::time::Duration::from_millis(milliseconds);
+    let seconds = duration.as_secs_f64();
+    if seconds < 60.0 {
+        format!("{seconds:.1}s")
+    } else {
+        let minutes = (seconds / 60.0).floor() as u64;
+        let remaining_seconds = (seconds % 60.0).floor() as u64;
+        format!("{minutes}m{remaining_seconds}s")
+    }
 }
 
 fn thinking_level_label(
