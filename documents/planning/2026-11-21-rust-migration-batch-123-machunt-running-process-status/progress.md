@@ -15,6 +15,7 @@
 - Added macOS-only Material status display and tri-language status/incomplete-note strings. App-integration skip behavior and the legacy process/path/signature finding rules are unchanged.
 - Scoped Rustfmt and `git diff --check` passed. Locked offline host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed in 17.72 seconds with existing Android/Homebrew dead-code and `block 0.1.6` future-compatibility warnings.
 - Independent review confirmed the current section 7 filters and 12-point penalties are unchanged; partial rows survive failures; INCOMPLETE takes precedence; status accesses remain macOS-cfg guarded; all new notes have three-language mappings and warning presentation.
+- Committed Batch 123 as `644a5f50b96ed52421ca38e16e1da7bb3e112138` and pushed to `origin/main`; `git ls-remote` returned the same hash. The pre-existing `release_package.rs` edit remains unstaged and outside the batch.
 
 ### Test Results
 | Check | Expected | Actual | Status |

@@ -4,7 +4,7 @@
 Add explicit CLEAR, REVIEW, or INCOMPLETE coverage status for Machunt section 7 running-process signature checks, preserving its current process filters, findings, and score penalties.
 
 ## Next Step
-Commit the staged Batch 123 files, push under the existing authorization, and verify the remote hash.
+Continue the Rust migration by selecting the next Machunt coverage gap from the Batch 118 standalone CLI audit.
 
 ## Current Phase
 Phase 5: Delivery
@@ -39,8 +39,8 @@ Phase 5: Delivery
 ### Phase 5: Delivery
 - [x] Update the migration demand document and planning log
 - [x] Review only task files and preserve unrelated worktree changes
-- [ ] Commit the batch, push under existing authorization, and verify remote synchronization
-- **Status:** in_progress
+- [x] Commit the batch, push under existing authorization, and verify remote synchronization
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
