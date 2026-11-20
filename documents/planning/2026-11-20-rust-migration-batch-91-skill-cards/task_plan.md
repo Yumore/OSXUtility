@@ -4,10 +4,10 @@
 Give `read` calls targeting a `SKILL.md` file the pi-rust skill-card behavior in the Rust Material chat UI.
 
 ## Next Step
-Commit the focused implementation and planning record, push it to `origin/main`, and verify the remote tip.
+Continue the whole-project Rust migration with the next documented gap.
 
 ## Current Phase
-Phase 5: Delivery
+Phase 5: Delivery (complete)
 
 ## Phases
 
@@ -34,9 +34,9 @@ Phase 5: Delivery
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit and push the focused implementation and planning record
-- [ ] Verify local and remote branch tips
-- **Status:** in_progress
+- [x] Commit and push the focused implementation and planning record
+- [x] Verify local and remote branch tips
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
