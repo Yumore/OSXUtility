@@ -17,7 +17,7 @@
 - Existing app-agent session values provide the persistence seam (`AgentSession::value` / `set_value`); use `display.tool_outputs_expanded` with a default of false and emit a result event so the UI can handle write failure.
 - Upstream tool output rendering removes ANSI escape sequences, normalizes line endings and tabs, and drops control characters. The Rust adapter uses the pinned `rpi-tui::ansi::strip_ansi` implementation and applies the same display cleanup before sending output to egui.
 - `ToolResultMessage.details.markdown` controls whether upstream renders tool output as Markdown; retain this flag so plain tool output stays monospace while opted-in output uses Markdown.
-- Upstream replaces partial output snapshots for ordinary tool panels, while its bash panel appends output chunks and finalizes status separately. Preserve this distinction in the egui live-update handler; use final bash output only when no chunks were observed.
+- Upstream ordinary tool panels replace partial output snapshots. The pinned `BashExecutionComponent::append_output` method also replaces its contents because each bash update is the complete output captured so far; completion finalizes status and truncation while retaining that streamed display. Use the final bash result only when no output snapshot was observed.
 - Specialized upstream presentation remains outside this batch: terminal-style Bash controls/truncation, edit diff views, plan/todo aggregation, and tool-specific skill panels. The current Material cards retain generic arguments/output/status and are the shared baseline for those follow-up ports.
 
 ## Technical Decisions

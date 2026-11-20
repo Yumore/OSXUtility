@@ -6669,27 +6669,20 @@ impl AgentChatPanel {
                             if current.output_markdown {
                                 execution.output_markdown = true;
                             }
-                            if current.name == "bash" && execution.name == "bash" {
-                                if execution.status == ChatToolExecutionStatus::Running {
-                                    current.output.push_str(&execution.output);
-                                    current.images.extend(execution.images);
-                                } else if current.output.is_empty() {
-                                    current.output = execution.output;
-                                    current.images = execution.images;
-                                }
-                                current.arguments = execution.arguments;
-                                current.output_markdown = execution.output_markdown;
-                                current.status = execution.status;
-                            } else {
-                                if execution.status == ChatToolExecutionStatus::Running
-                                    && execution.output.is_empty()
-                                    && execution.images.is_empty()
-                                {
-                                    execution.output.clone_from(&current.output);
+                            let bash_completed_with_streamed_output = current.name == "bash"
+                                && execution.name == "bash"
+                                && execution.status != ChatToolExecutionStatus::Running
+                                && !current.output.is_empty();
+                            if bash_completed_with_streamed_output {
+                                // Bash updates are complete captured-output snapshots. Keep
+                                // the streamed display at completion because the final
+                                // context result may be truncated for the model.
+                                execution.output.clone_from(&current.output);
+                                if execution.images.is_empty() {
                                     execution.images.clone_from(&current.images);
                                 }
-                                *current = execution;
                             }
+                            *current = execution;
                         }
                     } else {
                         self.insert_tool_execution(execution);
