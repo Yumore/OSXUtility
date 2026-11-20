@@ -55,6 +55,12 @@ fn localized_launch_category(
 }
 
 fn localized_machunt_note(language: crate::language::Language, note: &str) -> String {
+    if note
+        == "The Rust running-process query returned an error; available process rows were retained."
+    {
+        return crate::language::text(language, "machunt_running_processes_partial_query")
+            .to_owned();
+    }
     if let Some(count) = note
         .strip_prefix("The Rust LaunchAgent scan reported ")
         .and_then(|value| value.strip_suffix(" warning(s)."))
@@ -254,6 +260,24 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "The Machunt LaunchAgent findings reached the display limit; additional items are hidden." => {
             "machunt_launch_persistence_findings_capped"
         }
+        "The Rust running-process query could not complete; process status may be incomplete." => {
+            "machunt_running_processes_query_failed"
+        }
+        "The Rust running-process query returned non-UTF-8 output; some process metadata may be unreadable." => {
+            "machunt_running_processes_invalid_output"
+        }
+        "Some running-process rows could not be parsed; process coverage may be incomplete." => {
+            "machunt_running_processes_unparsed_rows"
+        }
+        "The Rust running-process query reached its 1,000-process safety limit." => {
+            "machunt_running_processes_process_limit"
+        }
+        "The Rust running-process signature scan reached its 45-second safety limit." => {
+            "machunt_running_processes_time_limit"
+        }
+        "Some Rust code-signature queries could not complete within their safety limits; process status may be incomplete." => {
+            "machunt_running_processes_signature_incomplete"
+        }
         "Current persistence and login-item state was saved as the new Machunt baseline." => {
             "machunt_baseline_updated"
         }
@@ -383,6 +407,19 @@ fn is_launch_persistence_incomplete_note(note: &str) -> bool {
                 | "Some LaunchAgent or LaunchDaemon items had no Program or ProgramArguments path; their signatures could not be checked."
                 | "The Machunt LaunchAgent findings reached the display limit; additional items are hidden."
         )
+}
+
+fn is_running_processes_incomplete_note(note: &str) -> bool {
+    matches!(
+        note,
+        "The Rust running-process query could not complete; process status may be incomplete."
+            | "The Rust running-process query returned an error; available process rows were retained."
+            | "The Rust running-process query returned non-UTF-8 output; some process metadata may be unreadable."
+            | "Some running-process rows could not be parsed; process coverage may be incomplete."
+            | "The Rust running-process query reached its 1,000-process safety limit."
+            | "The Rust running-process signature scan reached its 45-second safety limit."
+            | "Some Rust code-signature queries could not complete within their safety limits; process status may be incomplete."
+    )
 }
 
 fn localized_machunt_category(language: crate::language::Language, category: &str) -> String {
@@ -1084,6 +1121,12 @@ impl UnifiedApp {
                                 "machunt_launch_persistence_status_review",
                                 "machunt_launch_persistence_status_incomplete",
                             ),
+                            (
+                                "Live process signatures",
+                                "machunt_running_processes_status_clear",
+                                "machunt_running_processes_status_review",
+                                "machunt_running_processes_status_incomplete",
+                            ),
                         ] {
                             if let Some(status) = report
                                 .check_statuses
@@ -1113,6 +1156,7 @@ impl UnifiedApp {
                             || is_recent_quarantine_incomplete_note(note)
                             || is_baseline_incomplete_note(note)
                             || is_launch_persistence_incomplete_note(note)
+                            || is_running_processes_incomplete_note(note)
                         {
                             ui.colored_label(
                                 app_material::warning(),

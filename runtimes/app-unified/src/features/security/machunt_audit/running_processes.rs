@@ -1,5 +1,5 @@
 use super::process::run_bounded_output;
-use super::{limited_text, Finding, Report, MAX_FINDINGS};
+use super::{limited_text, CheckOutcome, CheckStatus, Finding, Report, MAX_FINDINGS};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -18,22 +18,43 @@ pub(super) fn scan() -> Report {
         PROCESS_LIST_TIMEOUT,
         MAX_PROCESS_LIST_BYTES,
     ) {
-        Ok(output) => String::from_utf8_lossy(&output.stdout).into_owned(),
+        Ok(output) => output,
         Err(_) => {
             report.notes.push(
                 "The Rust running-process query could not complete; process status may be incomplete."
                     .to_owned(),
             );
             report.truncated = true;
+            push_check_status(&mut report, CheckOutcome::Incomplete);
             return report;
         }
     };
 
+    let mut incomplete = !process_output.success;
+    if !process_output.success {
+        report.notes.push(
+            "The Rust running-process query returned an error; available process rows were retained."
+                .to_owned(),
+        );
+    }
+    if std::str::from_utf8(&process_output.stdout).is_err() {
+        incomplete = true;
+        report.notes.push(
+            "The Rust running-process query returned non-UTF-8 output; some process metadata may be unreadable."
+                .to_owned(),
+        );
+    }
+    let process_text = String::from_utf8_lossy(&process_output.stdout).into_owned();
     let started = Instant::now();
     let mut checked_processes = 0usize;
     let mut signature_query_incomplete = false;
-    for line in process_output.lines() {
+    let mut malformed_process_row = false;
+    for line in process_text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
         let Some((pid, user, executable)) = parse_process_line(line) else {
+            malformed_process_row = true;
             continue;
         };
         if !executable.starts_with('/') {
@@ -79,14 +100,49 @@ pub(super) fn scan() -> Report {
             push_path_finding(&mut report, pid, user, executable);
         }
     }
+    if malformed_process_row {
+        incomplete = true;
+        report.notes.push(
+            "Some running-process rows could not be parsed; process coverage may be incomplete."
+                .to_owned(),
+        );
+    }
     if signature_query_incomplete {
         report.notes.push(
             "Some Rust code-signature queries could not complete within their safety limits; process status may be incomplete."
                 .to_owned(),
         );
         report.truncated = true;
+        incomplete = true;
     }
+    incomplete |= report.truncated;
+    let outcome = if incomplete {
+        CheckOutcome::Incomplete
+    } else if report.findings.is_empty() {
+        CheckOutcome::Clear
+    } else {
+        CheckOutcome::Finding
+    };
+    push_check_status(&mut report, outcome);
     report
+}
+
+fn push_check_status(report: &mut Report, outcome: CheckOutcome) {
+    let summary = match outcome {
+        CheckOutcome::Clear => "Running-process checks completed with no review findings.",
+        CheckOutcome::Finding => {
+            "Running processes need review; see the suspicious process findings."
+        }
+        CheckOutcome::Incomplete => {
+            "Running-process coverage is incomplete; see scan notes and retained findings."
+        }
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Running Processes",
+        check: "Live process signatures",
+        outcome,
+        summary,
+    });
 }
 
 fn signature_status(executable: &str, timeout: Duration) -> Result<String, ()> {
