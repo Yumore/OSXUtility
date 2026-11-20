@@ -18,6 +18,8 @@ mod baseline;
 #[cfg(target_os = "macos")]
 #[path = "machunt_audit/browser_extensions.rs"]
 mod browser_extensions;
+#[path = "machunt_audit/cli.rs"]
+mod cli;
 #[cfg(target_os = "macos")]
 #[path = "machunt_audit/configuration_profiles.rs"]
 mod configuration_profiles;
@@ -109,20 +111,60 @@ pub struct Report {
     pub(crate) score_penalty: u16,
 }
 
+#[derive(Clone, Copy, Default)]
+struct NativeCollectorSkips {
+    system_posture: bool,
+    launch_persistence: bool,
+    background_items: bool,
+    persistence_misc: bool,
+    configuration_profiles: bool,
+    kernel_extensions: bool,
+    running_processes: bool,
+    hosts_mappings: bool,
+    suid_files: bool,
+    shell_startup: bool,
+    known_iocs: bool,
+    tcc_access: bool,
+    accounts: bool,
+    ssh_keys: bool,
+    network_neighborhood: bool,
+    security_updates: bool,
+    environment_persistence: bool,
+    trusted_certificates: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct CliScanOptions {
+    include_deep_unified_log: bool,
+    app_integration: bool,
+    native: NativeCollectorSkips,
+}
+
+pub fn run_cli(arguments: &[std::ffi::OsString]) -> i32 {
+    cli::run(arguments)
+}
+
 pub fn scan() -> Result<Report, String> {
     scan_with_options(false)
 }
 
 pub fn scan_with_options(include_deep_unified_log: bool) -> Result<Report, String> {
+    scan_for_cli(CliScanOptions {
+        include_deep_unified_log,
+        ..CliScanOptions::default()
+    })
+}
+
+fn scan_for_cli(options: CliScanOptions) -> Result<Report, String> {
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = include_deep_unified_log;
+        let _ = options;
         return Err("Machunt audits are available on macOS only.".to_owned());
     }
 
     #[cfg(target_os = "macos")]
     {
-        scan_macos(include_deep_unified_log)
+        scan_macos(options)
     }
 }
 
@@ -140,7 +182,7 @@ pub fn accept_baseline(snapshot: &[String]) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn scan_macos(include_deep_unified_log: bool) -> Result<Report, String> {
+fn scan_macos(options: CliScanOptions) -> Result<Report, String> {
     let privileged = unsafe { libc::geteuid() } == 0;
     let mut report = Report {
         notes: vec![if privileged {
@@ -152,31 +194,114 @@ fn scan_macos(include_deep_unified_log: bool) -> Result<Report, String> {
         grade: Some("A".to_owned()),
         ..Report::default()
     };
-    merge_native_report(&mut report, system_posture::scan());
-    merge_native_report(&mut report, persistence::scan());
-    merge_native_report(&mut report, background_items::scan());
-    merge_native_report(&mut report, browser_extensions::scan());
-    merge_native_report(&mut report, quarantined_downloads::scan());
-    merge_native_report(&mut report, persistence_misc::scan());
-    merge_native_report(&mut report, configuration_profiles::scan());
-    merge_native_report(&mut report, kernel_extensions::scan());
-    merge_native_report(&mut report, running_processes::scan());
-    merge_native_report(&mut report, hosts_mappings::scan());
-    merge_native_report(&mut report, suid_files::scan());
-    merge_native_report(&mut report, shell_startup::scan());
-    merge_native_report(&mut report, known_iocs::scan());
-    merge_native_report(&mut report, tcc_access::scan());
-    merge_native_report(&mut report, accounts::scan());
-    merge_native_report(&mut report, ssh_keys::scan());
-    merge_native_report(&mut report, network_neighborhood::scan());
-    merge_native_report(&mut report, network_settings::scan());
-    merge_native_report(&mut report, network_connections::scan());
-    merge_native_report(&mut report, recent_configuration_files::scan());
-    merge_native_report(&mut report, security_updates::scan());
-    merge_native_report(&mut report, environment_persistence::scan());
-    merge_native_report(&mut report, trusted_certificates::scan());
-    merge_native_report(&mut report, baseline::scan());
-    if include_deep_unified_log {
+    let native = if options.app_integration {
+        options.native
+    } else {
+        NativeCollectorSkips::default()
+    };
+    if options.app_integration {
+        report.notes.push(
+            "App-integration mode skipped Apple Events, persistent baselines, and standalone-only network, browser-extension, recent-file, and quarantined-download checks.".to_owned(),
+        );
+        let skipped = [
+            (native.system_posture, "system posture"),
+            (native.launch_persistence, "launch persistence"),
+            (native.background_items, "background items"),
+            (native.persistence_misc, "miscellaneous persistence"),
+            (native.configuration_profiles, "configuration profiles"),
+            (native.kernel_extensions, "kernel extensions"),
+            (native.running_processes, "running processes"),
+            (native.hosts_mappings, "Hosts-file mappings"),
+            (native.suid_files, "SUID/SGID files"),
+            (native.shell_startup, "shell startup"),
+            (native.known_iocs, "known IOC paths"),
+            (native.tcc_access, "TCC access"),
+            (native.accounts, "local accounts"),
+            (native.ssh_keys, "SSH keys"),
+            (native.network_neighborhood, "network neighborhood"),
+            (native.security_updates, "security updates"),
+            (native.environment_persistence, "environment persistence"),
+            (native.trusted_certificates, "trusted certificates"),
+        ]
+        .into_iter()
+        .filter_map(|(enabled, name)| enabled.then_some(name))
+        .collect::<Vec<_>>();
+        if !skipped.is_empty() {
+            report.notes.push(format!(
+                "Native host integration owns these skipped checks: {}.",
+                skipped.join(", ")
+            ));
+        }
+    }
+    if !native.system_posture {
+        merge_native_report(&mut report, system_posture::scan());
+    }
+    if !native.launch_persistence {
+        merge_native_report(&mut report, persistence::scan());
+    }
+    if !native.background_items {
+        merge_native_report(&mut report, background_items::scan());
+    }
+    if !options.app_integration {
+        merge_native_report(&mut report, browser_extensions::scan());
+        merge_native_report(&mut report, quarantined_downloads::scan());
+    }
+    if !native.persistence_misc {
+        merge_native_report(&mut report, persistence_misc::scan());
+    }
+    if !native.configuration_profiles {
+        merge_native_report(&mut report, configuration_profiles::scan());
+    }
+    if !native.kernel_extensions {
+        merge_native_report(&mut report, kernel_extensions::scan());
+    }
+    if !native.running_processes {
+        merge_native_report(&mut report, running_processes::scan());
+    }
+    if !native.hosts_mappings {
+        merge_native_report(&mut report, hosts_mappings::scan());
+    }
+    if !native.suid_files {
+        merge_native_report(&mut report, suid_files::scan());
+    }
+    if !native.shell_startup {
+        merge_native_report(&mut report, shell_startup::scan());
+    }
+    if !native.known_iocs {
+        merge_native_report(&mut report, known_iocs::scan());
+    }
+    if !native.tcc_access {
+        merge_native_report(&mut report, tcc_access::scan());
+    }
+    if !native.accounts {
+        merge_native_report(&mut report, accounts::scan());
+    }
+    if !native.ssh_keys {
+        merge_native_report(&mut report, ssh_keys::scan());
+    }
+    if !native.network_neighborhood {
+        merge_native_report(&mut report, network_neighborhood::scan());
+    }
+    if !options.app_integration {
+        merge_native_report(&mut report, network_settings::scan());
+    }
+    if !options.app_integration {
+        merge_native_report(&mut report, network_connections::scan());
+        merge_native_report(&mut report, recent_configuration_files::scan());
+    }
+    if !native.security_updates {
+        merge_native_report(&mut report, security_updates::scan());
+    }
+    if !native.environment_persistence {
+        merge_native_report(&mut report, environment_persistence::scan());
+    }
+    if !native.trusted_certificates {
+        merge_native_report(&mut report, trusted_certificates::scan());
+    }
+    if !options.app_integration {
+        merge_native_report(&mut report, baseline::scan());
+    }
+    if options.include_deep_unified_log {
         merge_native_report(&mut report, unified_log::scan());
     }
     Ok(report)

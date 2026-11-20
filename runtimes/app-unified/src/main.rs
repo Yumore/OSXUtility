@@ -10300,6 +10300,10 @@ fn main() {
         }
         return;
     }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--machunt-report")) {
+        let arguments = std::env::args_os().skip(2).collect::<Vec<_>>();
+        std::process::exit(machunt_audit::run_cli(&arguments));
+    }
     if let Err(error) = run_application() {
         eprintln!("OSXUtility failed to start: {error}");
         std::process::exit(1);
