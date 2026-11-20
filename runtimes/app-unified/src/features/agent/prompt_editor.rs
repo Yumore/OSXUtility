@@ -30,6 +30,40 @@ pub(crate) struct PromptEditor {
 }
 
 impl PromptEditor {
+    pub(crate) fn insert_paste_at_cursor(
+        &mut self,
+        ui: &egui::Ui,
+        editor_id: egui::Id,
+        text: &mut String,
+        pasted_text: &str,
+    ) -> bool {
+        if pasted_text.is_empty() {
+            return false;
+        }
+        let mut state = TextEditState::load(ui.ctx(), editor_id).unwrap_or_default();
+        let char_count = text.chars().count();
+        let current_range = state
+            .cursor
+            .char_range()
+            .unwrap_or_else(|| CCursorRange::one(CCursor::new(char_count)));
+        let [start, end] = current_range.sorted_cursors();
+        let start = start.index.min(char_count);
+        let end = end.index.min(char_count);
+        text.replace_range(char_range_to_byte_range(text, start..end), pasted_text);
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::one(CCursor::new(
+                start + pasted_text.chars().count(),
+            ))));
+        state.store(ui.ctx(), editor_id);
+        self.last_action_was_kill = false;
+        self.last_action_was_yank = false;
+        self.last_yank_range = None;
+        self.jump_mode = None;
+        self.pending_jump_target = None;
+        true
+    }
+
     pub(crate) fn handle_shortcuts(
         &mut self,
         ui: &egui::Ui,

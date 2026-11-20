@@ -10,6 +10,7 @@ pub(super) struct ChatKeyBindings {
     model_backward: Vec<KeyboardShortcut>,
     thinking_cycle: Vec<KeyboardShortcut>,
     thinking_toggle: Vec<KeyboardShortcut>,
+    clipboard_paste_image: Vec<KeyboardShortcut>,
 }
 
 impl ChatKeyBindings {
@@ -37,6 +38,10 @@ impl ChatKeyBindings {
         bindings.thinking_toggle = apply_override(
             overrides.get("app.thinking.toggle"),
             bindings.thinking_toggle,
+        );
+        bindings.clipboard_paste_image = apply_override(
+            overrides.get("app.clipboard.pasteImage"),
+            bindings.clipboard_paste_image,
         );
         bindings
     }
@@ -85,6 +90,26 @@ impl ChatKeyBindings {
     pub(super) fn thinking_toggle_label(&self) -> Option<String> {
         format_shortcuts(&self.thinking_toggle)
     }
+
+    pub(super) fn consume_clipboard_paste_image(&self, input: &mut egui::InputState) -> bool {
+        consume_shortcuts(input, &self.clipboard_paste_image)
+    }
+
+    pub(super) fn clipboard_paste_image_label(&self) -> Option<String> {
+        format_shortcuts(&self.clipboard_paste_image)
+    }
+
+    pub(super) fn consume_paste_event(&self, input: &mut egui::InputState) -> Option<String> {
+        let mut pasted_text = None;
+        input.events.retain(|event| match event {
+            egui::Event::Paste(text) if pasted_text.is_none() => {
+                pasted_text = Some(text.clone());
+                false
+            }
+            _ => true,
+        });
+        pasted_text
+    }
 }
 
 impl Default for ChatKeyBindings {
@@ -101,6 +126,14 @@ impl Default for ChatKeyBindings {
             model_backward: vec![backward],
             thinking_cycle: vec![KeyboardShortcut::new(Modifiers::SHIFT, Key::Tab)],
             thinking_toggle: vec![KeyboardShortcut::new(Modifiers::CTRL, Key::T)],
+            clipboard_paste_image: if cfg!(windows) {
+                vec![
+                    KeyboardShortcut::new(Modifiers::CTRL, Key::V),
+                    KeyboardShortcut::new(Modifiers::ALT, Key::V),
+                ]
+            } else {
+                vec![KeyboardShortcut::new(Modifiers::CTRL, Key::V)]
+            },
         }
     }
 }

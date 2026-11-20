@@ -394,3 +394,10 @@
 - Resume and forked sessions load the stored override. The Material preference checkbox is explicitly labeled as the default; when an override exists, the UI identifies it and offers a reset action that appends the upstream tombstone so the session follows current defaults again.
 - The shortcut works while a response streams, only while the composer is focused and blocking overlays/OAuth are absent. Configured shortcut conflicts are consumed in model-select, model-cycle, thinking-cycle, then thinking-toggle order. `/hotkeys` includes the resolved binding in all three UI languages.
 - Batch 78 compile and review limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-78-pi-thinking-toggle/`.
+
+## 2026-11-20 Batch 79 Material clipboard image paste
+
+- Material chat now maps pinned pi-rust `app.clipboard.pasteImage` with Ctrl+V by default and Alt+V as an additional Windows binding. Existing settings overrides can replace or disable the binding; `/hotkeys` reports it in Simplified Chinese, Traditional Chinese, and English.
+- A background clipboard read attaches a valid bitmap to the current draft under the existing 4-image, 5 MiB per-image, and 16 MiB aggregate limits. When no bitmap is present, clipboard text is inserted at the composer caret and is not sent automatically. Sending and queueing stay disabled until the clipboard read completes.
+- Remaining parity gap: macOS Finder aliases and Windows Explorer CF_HDROP file lists are not yet read by the Material clipboard path; pasted text that names image files is still inserted as text. This requires separate native clipboard handling.
+- Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Implementation and validation limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-79-pi-clipboard-image/`.

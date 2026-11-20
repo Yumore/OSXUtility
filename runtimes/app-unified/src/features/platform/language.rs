@@ -2535,6 +2535,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_model_select_shortcut_hint" => ["模型选择：{select}。", "模型選擇：{select}。", "Model selection: {select}."],
         "agent_chat_thinking_cycle_shortcut_hint" => ["思考级别循环：{cycle}。", "思考級別循環：{cycle}。", "Cycle thinking level: {cycle}."],
         "agent_chat_thinking_toggle_shortcut_hint" => ["切换本会话思考内容显示：{toggle}。", "切換此工作階段的思考內容顯示：{toggle}。", "Toggle thinking blocks for this session: {toggle}."],
+        "agent_chat_clipboard_paste_image_shortcut_hint" => ["粘贴图片：{paste}；剪贴板没有图片时粘贴文本。", "貼上圖片：{paste}；剪貼簿沒有圖片時貼上文字。", "Paste an image with {paste}; paste text when the clipboard has no image."],
+        "agent_chat_clipboard_paste_pending" => ["正在读取剪贴板…", "正在讀取剪貼簿…", "Reading clipboard…"],
         "agent_chat_model_cycle_binding_disabled" => ["已停用", "已停用", "Disabled"],
         "agent_chat_model_cycle_unavailable" => ["没有其他可切换的模型。", "沒有其他可切換的模型。", "There is no other model to switch to."],
         "agent_chat_command_history_description" => ["按页浏览较旧或较新的对话内容，或跳到最新一页。", "依頁瀏覽較舊或較新的對話內容，或跳至最新一頁。", "Browse older or newer transcript pages, or jump to the latest page."],

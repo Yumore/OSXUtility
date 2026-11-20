@@ -25,6 +25,9 @@ use self::model_cycle_direction::ModelCycleDirection;
 #[path = "agent_chat_ui/chat_key_bindings.rs"]
 mod chat_key_bindings;
 use self::chat_key_bindings::ChatKeyBindings;
+#[path = "agent_chat_ui/clipboard_paste.rs"]
+mod clipboard_paste;
+use self::clipboard_paste::ClipboardPasteResult;
 #[path = "agent_chat_ui/tools_selector.rs"]
 mod tools_selector;
 use self::tools_selector::{ToolsSelector, ToolsSelectorAction};
@@ -716,6 +719,9 @@ pub(crate) struct AgentChatPanel {
     resource_instructions: String,
     template_arguments: String,
     attachments: Vec<ChatAttachment>,
+    clipboard_paste_receiver: Option<std::sync::mpsc::Receiver<ClipboardPasteResult>>,
+    clipboard_paste_fallback_text: Option<String>,
+    clipboard_paste_session_id: Option<Option<String>>,
     text_attachments: Vec<ChatTextAttachment>,
     text_attachment_error: bool,
     queued_messages: Vec<app_agent::ChatQueuedMessage>,
@@ -824,6 +830,7 @@ impl AgentChatPanel {
         self.appended_system_prompt = preferences.pi_system_prompt.clone();
         self.ensure_started();
         self.poll();
+        self.poll_clipboard_paste(ui);
         self.load_thinking_visibility_if_needed();
         self.sharing.show(ui.ctx(), language);
         self.sync_rendered_messages();
@@ -1445,6 +1452,32 @@ impl AgentChatPanel {
             if thinking_toggle_requested {
                 self.toggle_session_thinking_visibility();
             }
+            let clipboard_paste_requested = composer_enabled
+                && composer_focused
+                && self.supports_image_input()
+                && self.clipboard_paste_receiver.is_none()
+                && !self.model_picker_requested
+                && !self.thinking_picker_requested
+                && chat_shortcut_overlays_closed
+                && self.chat_key_bindings.as_ref().is_some_and(|bindings| {
+                    ui.input_mut(|input| {
+                        if bindings.consume_clipboard_paste_image(input) {
+                            self.clipboard_paste_fallback_text =
+                                bindings.consume_paste_event(input);
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                });
+            if clipboard_paste_requested {
+                if !clipboard_paste::text_fallback_allowed() {
+                    self.clipboard_paste_fallback_text = None;
+                }
+                self.clipboard_paste_session_id = Some(self.current_session_id.clone());
+                self.clipboard_paste_receiver = Some(clipboard_paste::start(ui.ctx()));
+            }
+            let clipboard_paste_pending = self.clipboard_paste_receiver.is_some();
             self.extension_command_autocomplete.show(ui, language);
             self.prompt_autocomplete.show(ui, language);
             let composer_response = ui
@@ -1492,6 +1525,7 @@ impl AgentChatPanel {
                     let can_queue = (!self.input.trim().is_empty()
                         || !self.attachments.is_empty()
                         || !self.text_attachments.is_empty())
+                        && !clipboard_paste_pending
                         && (self.attachments.is_empty() || self.supports_image_input())
                         && self.oauth_busy.is_none()
                         && self.pending_queue_submission.is_none()
@@ -1518,6 +1552,7 @@ impl AgentChatPanel {
                     can_send = (!self.input.trim().is_empty()
                         || !self.attachments.is_empty()
                         || !self.text_attachments.is_empty())
+                        && !clipboard_paste_pending
                         && (self.attachments.is_empty() || self.supports_image_input())
                         && !self.compacting
                         && !self.exporting
@@ -1567,6 +1602,15 @@ impl AgentChatPanel {
             }
             ui.small(language::text(language, "agent_chat_send_shortcut_hint"));
             ui.small(language::text(language, "agent_chat_editor_shortcut_hint"));
+            if clipboard_paste_pending {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak(language::text(
+                        language,
+                        "agent_chat_clipboard_paste_pending",
+                    ));
+                });
+            }
             if self.pending_queue_submission.is_some() {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -4042,6 +4086,9 @@ impl AgentChatPanel {
                 let thinking_toggle = bindings
                     .thinking_toggle_label()
                     .unwrap_or_else(|| disabled.to_owned());
+                let clipboard_paste_image = bindings
+                    .clipboard_paste_image_label()
+                    .unwrap_or_else(|| disabled.to_owned());
                 let model_cycle_hint =
                     language::text(language, "agent_chat_model_cycle_shortcut_hint")
                         .replace("{forward}", &forward)
@@ -4055,8 +4102,11 @@ impl AgentChatPanel {
                 let thinking_toggle_hint =
                     language::text(language, "agent_chat_thinking_toggle_shortcut_hint")
                         .replace("{toggle}", &thinking_toggle);
+                let clipboard_paste_image_hint =
+                    language::text(language, "agent_chat_clipboard_paste_image_shortcut_hint")
+                        .replace("{paste}", &clipboard_paste_image);
                 let markdown = format!(
-                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
+                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
@@ -4064,7 +4114,8 @@ impl AgentChatPanel {
                     model_select_hint,
                     model_cycle_hint,
                     thinking_cycle_hint,
-                    thinking_toggle_hint
+                    thinking_toggle_hint,
+                    clipboard_paste_image_hint
                 );
                 let mut rendered = MarkdownMessage::new();
                 rendered.set_content(&markdown);
@@ -5371,6 +5422,59 @@ impl AgentChatPanel {
             .pick_file()
         {
             self.request_session_import(path);
+        }
+    }
+
+    fn poll_clipboard_paste(&mut self, ui: &egui::Ui) {
+        let Some(receiver) = self.clipboard_paste_receiver.as_ref() else {
+            return;
+        };
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+            Err(TryRecvError::Disconnected) => ClipboardPasteResult::default(),
+        };
+        self.clipboard_paste_receiver = None;
+        let target_session = self.clipboard_paste_session_id.take();
+        let fallback_text = self.clipboard_paste_fallback_text.take();
+        if target_session
+            .as_ref()
+            .is_some_and(|session_id| session_id != &self.current_session_id)
+        {
+            return;
+        }
+
+        let mut attachment_rejected = result.image_rejected;
+        if let Some(attachment) = result.attachment {
+            let existing_bytes = self
+                .attachments
+                .iter()
+                .map(|attachment| attachment.bytes_len)
+                .sum::<usize>();
+            if self.attachments.len() >= MAX_CHAT_IMAGES
+                || attachment.bytes_len > MAX_CHAT_IMAGE_BYTES
+                || existing_bytes.saturating_add(attachment.bytes_len) > MAX_CHAT_IMAGE_TOTAL_BYTES
+            {
+                attachment_rejected = true;
+            } else {
+                self.attachments.push(attachment);
+            }
+        } else if let Some(text) = fallback_text.or(result.text) {
+            let composer_id = egui::Id::new("agent-chat-prompt-composer");
+            if self
+                .prompt_editor
+                .insert_paste_at_cursor(ui, composer_id, &mut self.input, &text)
+            {
+                self.reset_prompt_history_navigation();
+                self.sync_editor_change(false);
+            }
+        }
+        if attachment_rejected {
+            self.error = Some(ChatFailure::Attachment);
         }
     }
 
