@@ -1,5 +1,5 @@
 use super::process::run_bounded_output;
-use super::Report;
+use super::{CheckOutcome, CheckStatus, Report};
 use std::time::Duration;
 
 const DEFAULTS: &str = "/usr/bin/defaults";
@@ -11,6 +11,7 @@ const MAX_OUTPUT_BYTES: u64 = 64 * 1024;
 pub(super) fn scan() -> Report {
     let mut report = Report::default();
     let mut disabled = false;
+    let mut incomplete = false;
     for key in KEYS {
         match run_bounded_output(
             DEFAULTS,
@@ -19,14 +20,16 @@ pub(super) fn scan() -> Report {
             MAX_OUTPUT_BYTES,
         ) {
             Ok(output) => {
-                if String::from_utf8_lossy(&output.stdout).trim_end_matches('\n') == "0" {
-                    disabled = true;
+                if !output.success {
+                    incomplete = true;
+                }
+                match std::str::from_utf8(&output.stdout).map(str::trim) {
+                    Ok("0") => disabled = true,
+                    Ok("1") => {}
+                    _ => incomplete = true,
                 }
             }
-            Err("the system command is unavailable") => {
-                incomplete(&mut report);
-            }
-            Err(_) => incomplete(&mut report),
+            Err(_) => incomplete = true,
         }
     }
 
@@ -34,11 +37,34 @@ pub(super) fn scan() -> Report {
         report.score_penalty = 12;
         report.other_findings = 1;
     }
+    if incomplete {
+        incomplete_note(&mut report);
+    }
+    let outcome = if incomplete {
+        CheckOutcome::Incomplete
+    } else if disabled {
+        CheckOutcome::Finding
+    } else {
+        CheckOutcome::Clear
+    };
+    let summary = match outcome {
+        CheckOutcome::Clear => "Automatic security-data and critical updates are enabled.",
+        CheckOutcome::Finding => "Automatic security-data or critical updates are disabled.",
+        CheckOutcome::Incomplete => {
+            "One or more update settings could not be determined; see scan notes."
+        }
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Software Updates",
+        check: "Automatic security-data and critical updates",
+        outcome,
+        summary,
+    });
     report
 }
 
-fn incomplete(report: &mut Report) {
-    let note = "The Rust automatic security-update query could not complete; update status may be incomplete.";
+fn incomplete_note(report: &mut Report) {
+    let note = "The Rust automatic security-update query could not determine both settings successfully; update status is incomplete.";
     if !report.notes.iter().any(|existing| existing == note) {
         report.notes.push(note.to_owned());
     }

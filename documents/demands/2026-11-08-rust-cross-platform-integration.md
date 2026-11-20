@@ -1997,3 +1997,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Section 22 的 Rust CLI 状态现在区分 legacy `environment.plist` 存在、缺失及无法检查。缺少 HOME 或文件元数据查询失败会标记 INCOMPLETE；发现文件仍保留既有评分与汇总 finding。应用集成行为仍只检查该文件，不新增独立 Machunt 脚本的 DYLD 启动项循环。
 - Section 23 现对当前用户及 root 时的管理员 trust-settings 查询记录 CLEAR/REVIEW/INCOMPLETE。所有所需查询必须成功才能 CLEAR；失败命令的输出若含证书记录仍保留 finding，但总状态为 INCOMPLETE。证书详情和 plist 内容不进入报告。
 - 状态仅扩展 standalone Rust CLI 文本/HTML 报告；Material/shared export schema、既有评分、超时和输出上限不变。Machunt 上游源与完整报告 parity/可达性审查仍未完成。详细范围见 `documents/planning/2026-11-20-rust-migration-batch-110-machunt-env-trust-status/`。
+
+## 2026-11-20 Batch 111 Machunt 自动安全更新状态
+
+- Section 16 的 Rust 扫描现对 `ConfigDataInstall` 与 `CriticalUpdateInstall` 提供结构化状态。仅当两项命令均成功且各自输出精确为 `1` 才标记 CLEAR；发现任一项为 `0` 保留原 12 分扣分和一个隐藏 finding，并标记 REVIEW。
+- 任一查询非零退出、不可启动、输出非 UTF-8 或值无法识别时标记 INCOMPLETE；若其他查询已经观测到 `0`，仍保留该证据和评分。状态由 standalone CLI 现有文本/HTML renderer 展示，不改变 Material/shared export schema。
+- 定向 Rustfmt、`git diff --check`、规划校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；存在既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、真实 defaults 查询、GUI、Windows/Linux target 编译或运行验证。Machunt Bash 源继续保留，完整报告 parity 与旧源可达性审查仍未完成。详见 `documents/planning/2026-11-20-rust-migration-batch-111-machunt-update-status/`。
