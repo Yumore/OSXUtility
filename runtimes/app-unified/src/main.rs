@@ -918,7 +918,7 @@ struct UnifiedApp {
     kudu_disk_maintenance_panel: disk_maintenance::KuduDiskMaintenancePanel,
     #[cfg(windows)]
     kudu_disk_repair_panel: kudu_disk_repair::KuduDiskRepairPanel,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     kudu_storage_history_panel: storage_history::KuduStorageHistoryPanel,
     #[cfg(windows)]
     kudu_file_shredder_panel: file_shredder::KuduFileShredderPanel,
@@ -2193,6 +2193,10 @@ impl UnifiedApp {
         let kudu_storage_history_panel = storage_history::KuduStorageHistoryPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduStorageHistory::default()),
         );
+        #[cfg(unix)]
+        let kudu_storage_history_panel = storage_history::KuduStorageHistoryPanel::new(
+            std::sync::Arc::new(app_platform_posix::PosixKuduStorageHistory::default()),
+        );
         #[cfg(windows)]
         let kudu_file_shredder_panel = file_shredder::KuduFileShredderPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduFileShredder::default()),
@@ -2609,7 +2613,7 @@ impl UnifiedApp {
             kudu_disk_maintenance_panel,
             #[cfg(windows)]
             kudu_disk_repair_panel,
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             kudu_storage_history_panel,
             #[cfg(windows)]
             kudu_file_shredder_panel,
@@ -4646,6 +4650,13 @@ impl UnifiedApp {
             || self.kudu_disk_repair_panel.is_busy()
             || self.kudu_file_shredder_panel.is_busy()
             || self.kudu_downloads_review_panel.is_busy()
+    }
+
+    #[cfg(unix)]
+    fn cleanup_busy_excluding_storage_history(&self) -> bool {
+        self.cleanup_busy()
+            || self.kudu_privacy_traces_panel.is_busy()
+            || self.posix_kudu_malware_panel.is_busy()
     }
 
     #[cfg(windows)]
@@ -8621,6 +8632,20 @@ impl eframe::App for UnifiedApp {
         }
         #[cfg(target_os = "macos")]
         self.update_menu_bar_tray(context);
+        #[cfg(unix)]
+        {
+            let storage_history_other_operations_busy =
+                self.cleanup_busy_excluding_storage_history()
+                    || self.security_operation_running();
+            self.kudu_storage_history_panel.poll(
+                context,
+                storage_history_other_operations_busy,
+                self.preferences.language,
+            );
+            for event in self.kudu_storage_history_panel.take_history_events() {
+                self.record_automation_action(&event.action, &event.target, &event.detail);
+            }
+        }
         #[cfg(windows)]
         {
             self.kudu_disk_maintenance_panel.poll(context);

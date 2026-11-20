@@ -150,6 +150,9 @@ pub struct StorageComparisonPage {
 }
 
 pub trait KuduStorageHistoryProvider: Send + Sync {
+    fn daily_capture_supported(&self) -> bool {
+        true
+    }
     fn list(&self, scope_id: &str, offset: usize) -> Result<StorageHistoryList, String>;
     fn add_scope(&self, path: &str) -> Result<Option<StorageScope>, String>;
     fn configure_scope(

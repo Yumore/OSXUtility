@@ -340,10 +340,17 @@ impl KuduStorageHistoryPanel {
 
         if !self.scope.is_empty() {
             crate::material_card(ui, theme, |ui| {
-                ui.checkbox(
-                    &mut self.daily,
-                    crate::language::text(language, "storage_history_daily_toggle"),
-                );
+                if self.provider.daily_capture_supported() {
+                    ui.checkbox(
+                        &mut self.daily,
+                        crate::language::text(language, "storage_history_daily_toggle"),
+                    );
+                } else {
+                    ui.label(crate::language::text(
+                        language,
+                        "storage_history_daily_unavailable",
+                    ));
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.label(crate::language::text(
                         language,
@@ -378,7 +385,7 @@ impl KuduStorageHistoryPanel {
                         match (growth, free) {
                             (Ok(growth), Ok(free)) => {
                                 let id = self.scope.clone();
-                                let daily = self.daily;
+                                let daily = self.daily && self.provider.daily_capture_supported();
                                 self.start_action(
                                     "storage_history_action_save_settings",
                                     globally_busy,
@@ -869,7 +876,8 @@ impl KuduStorageHistoryPanel {
     }
 
     fn start_daily_check(&mut self, globally_busy: bool) {
-        if self.daily_running
+        if !self.provider.daily_capture_supported()
+            || self.daily_running
             || globally_busy
             || self.is_busy()
             || self.last_daily_check.elapsed() < Duration::from_secs(600)

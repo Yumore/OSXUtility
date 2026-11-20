@@ -5593,6 +5593,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "storage_history_action_updating" => ["正在更新存储历史", "正在更新儲存空間歷史", "Updating storage history"],
         "storage_history_comparing" => ["正在比较存储快照…", "正在比較儲存空間快照…", "Comparing storage snapshots…"],
         "storage_history_daily_toggle" => ["应用运行、空闲且使用交流电时每天采集一次", "應用程式執行、閒置且使用交流電時每天擷取一次", "Capture once a day while the app is running, idle, and on AC power"],
+        "storage_history_daily_unavailable" => ["此平台暂不支持安全的每日自动采集。", "此平台暫不支援安全的每日自動擷取。", "Safe daily automatic capture is not available on this platform."],
         "storage_history_growth_alert" => ["增长提醒（GiB）", "成長提醒（GiB）", "Growth alert (GiB)"],
         "storage_history_free_alert" => ["可用空间提醒（%）", "可用空間提醒（%）", "Free space alert (%)"],
         "storage_history_disabled" => ["已停用", "已停用", "Disabled"],

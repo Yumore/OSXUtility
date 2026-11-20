@@ -61,7 +61,7 @@ pub(super) enum CleanupTab {
     DiskRepair,
     #[cfg(windows)]
     DownloadsReview,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     StorageHistory,
     #[cfg(windows)]
     FileShredder,
@@ -328,6 +328,11 @@ impl UnifiedApp {
                 self.preferences.language,
                 privacy_trace_description_key,
             )),
+            #[cfg(unix)]
+            CleanupTab::StorageHistory => ui.label(crate::language::text(
+                self.preferences.language,
+                "storage_history_overview",
+            )),
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => ui.label(crate::language::text(
                 self.preferences.language,
@@ -379,6 +384,12 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::KuduPrivacyTraces,
                 crate::language::text(self.preferences.language, "kudu_privacy_trace_tab"),
+            );
+            #[cfg(unix)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::StorageHistory,
+                crate::language::text(self.preferences.language, "storage_history_tab"),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -831,6 +842,8 @@ impl UnifiedApp {
             CleanupTab::DownloadsReview => {}
             #[cfg(windows)]
             CleanupTab::StorageHistory => {}
+            #[cfg(unix)]
+            CleanupTab::StorageHistory => {}
             #[cfg(windows)]
             CleanupTab::FileShredder => {}
             #[cfg(target_os = "macos")]
@@ -1191,6 +1204,13 @@ impl UnifiedApp {
                     other_operations_busy,
                 );
             }
+            #[cfg(unix)]
+            CleanupTab::StorageHistory => self.kudu_storage_history_panel.render(
+                ui,
+                self.theme,
+                self.preferences.language,
+                self.cleanup_busy_excluding_storage_history() || self.security_operation_running(),
+            ),
             #[cfg(windows)]
             CleanupTab::FileShredder => {
                 let other_operations_busy = self.cleanup_busy_excluding_file_shredder()

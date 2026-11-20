@@ -31,6 +31,14 @@ mod kudu_privacy_traces;
 mod kudu_scan_history;
 
 #[cfg(unix)]
+#[path = "features/storage/posix_volume.rs"]
+mod posix_volume;
+
+#[cfg(unix)]
+#[path = "features/storage/posix_storage_history.rs"]
+mod posix_storage_history;
+
+#[cfg(unix)]
 pub use posix_malware_actions::PosixMalwareActionProvider;
 
 #[cfg(unix)]
@@ -47,6 +55,9 @@ pub use kudu_schedule::{
 
 #[cfg(unix)]
 pub use kudu_scan_history::PosixKuduScanHistory;
+
+#[cfg(unix)]
+pub use posix_storage_history::PosixKuduStorageHistory;
 
 #[cfg(unix)]
 pub use kudu_system_cleaner::PosixKuduSystemCleaner;
