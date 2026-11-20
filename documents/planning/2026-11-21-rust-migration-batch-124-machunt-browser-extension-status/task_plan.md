@@ -4,7 +4,7 @@
 Add explicit CLEAR, REVIEW, or INCOMPLETE status for Machunt section 10 browser extension inventory, and retain valid Chromium manifests that have no display name.
 
 ## Next Step
-Update the demand log, stage only Batch 124 files, commit, push, and verify the remote hash.
+Continue the Rust migration by selecting the next Machunt coverage gap from the Batch 118 standalone CLI audit.
 
 ## Current Phase
 Phase 5: Delivery
@@ -40,8 +40,8 @@ Phase 5: Delivery
 ### Phase 5: Delivery
 - [x] Update the migration demand document and planning log
 - [x] Review only task files and preserve unrelated worktree changes
-- [ ] Commit the batch, push under existing authorization, and verify remote synchronization
-- **Status:** in_progress
+- [x] Commit the batch, push under existing authorization, and verify remote synchronization
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

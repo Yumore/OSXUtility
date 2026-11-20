@@ -14,6 +14,7 @@
 - Independent review found the Safari empty-inventory note could be shown after unsafe candidates were skipped; the note now requires complete Safari entry inspection.
 - Scoped Rustfmt and `git diff --check` passed after the final review fix. Locked offline host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed in 17.68 seconds with existing Android/Homebrew dead-code and `block 0.1.6` future-compatibility warnings.
 - Final independent review confirmed missing browser/profile directories remain normal absences; missing or invalid HOME, unsafe candidates, metadata errors, and scan limits produce INCOMPLETE; valid names and extension-ID fallbacks are retained; INCOMPLETE overrides inventory REVIEW; Material status reads remain macOS-cfg guarded; export schemas and scoring remain unchanged.
+- Committed Batch 124 as `6cf38699703cac67d986ee96f0403cadfae9fae8` and pushed to `origin/main`; `git ls-remote` returned the same hash. The pre-existing `release_package.rs` edit remains unstaged and outside the batch.
 
 ### Test Results
 | Check | Expected | Actual | Status |
