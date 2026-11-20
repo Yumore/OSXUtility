@@ -415,4 +415,4 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Batch 78 closes the pi-rust per-session thinking visibility toggle gap in the egui Material chat. Tracked source-family counts remain Rust 767, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support/packaging sources, omit submodule contents, and do not represent migration percentage.
 - Remaining gates include Kudu scanner coverage, other pi-rust TUI/extension gaps, Cleaner Plus Python workflow parity, Android CleanAD recipe migration/device evidence, Windows/Linux target validation, and whole-project legacy reachability review. No legacy source was removed.
 - Locked/offline macOS host `app-unified` Cargo check, focused formatting, diff/planning checks, and independent review passed. No tests, GUI/runtime, Windows/Linux targets, or devices were checked.
-- Batch 78 is committed locally; push verification is pending.
+- Batch 78 commit `a0f198f69638e9e1af8946595bf7ea78ab548a99` is pushed; verified `main == origin/main` and a clean worktree.

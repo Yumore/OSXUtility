@@ -4,7 +4,7 @@
 Map the pinned pi-rust `app.thinking.toggle` session-scoped display action into the egui Material chat through the compatible durable session value API.
 
 ## Next Step
-Push the reviewed Batch 78 commit under the user's existing authorization and verify the remote/worktree.
+Continue with the next uncovered Rust feature slice; keep per-feature parity and legacy reachability gates open until audited.
 
 ## Current Phase
 Phase 5
@@ -36,8 +36,8 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Independently review and commit only Batch 78 files.
-- [ ] Push under the user's existing authorization and verify remote/worktree state.
-- **Status:** in_progress
+- [x] Push under the user's existing authorization and verify the Batch 78 code commit (`a0f198f69638e9e1af8946595bf7ea78ab548a99`).
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

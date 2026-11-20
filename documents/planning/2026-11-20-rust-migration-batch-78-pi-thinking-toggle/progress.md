@@ -25,7 +25,7 @@
 - Final locked offline macOS host `cargo check --jobs 6 --target x86_64-apple-darwin -p app-unified --bin osxutility-unified` passed after adding active-prompt handling and blocking the visibility shortcut while an OAuth flow is active. Existing Android/Homebrew dead-code warnings and `block 0.1.6` future-incompatibility notice remain.
 - Independent review covered missing/invalid session values, project/global fallback, set/reset tombstones, resume/fork state refresh, active streaming, pending writes, shortcut conflicts, and popup/OAuth gating; no remaining issue found.
 - No tests, GUI interaction, or Windows/Linux target checks were run.
-- Committed the scoped code and migration records; remote push and clean worktree verification are pending.
+- Committed as `a0f198f69638e9e1af8946595bf7ea78ab548a99` and pushed. Verified `main == origin/main` at this commit and a clean worktree.
 
 ### Errors
 | Error | Resolution |
