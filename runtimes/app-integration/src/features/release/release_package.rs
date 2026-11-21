@@ -1681,8 +1681,10 @@ mod tests {
                 "../../../../../configs/android-cleanad/recipe-catalog.json"
             ))
             .expect("checked-in Android recipe catalog JSON"),
-            serde_json::from_str(include_str!("../../../../../configs/android/platform-tools.json"))
-                .expect("checked-in Platform-Tools JSON"),
+            serde_json::from_str(include_str!(
+                "../../../../../configs/android/platform-tools.json"
+            ))
+            .expect("checked-in Platform-Tools JSON"),
             serde_json::from_str(include_str!(
                 "../../../../../configs/android/usb-driver-sources.json"
             ))
