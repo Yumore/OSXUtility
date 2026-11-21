@@ -2110,3 +2110,8 @@ Independent review preserved ZIP entry indices in extraction diagnostics while r
 - Current tracked extension counts: 766 Rust, 553 JS/TS, 218 PowerShell scripts/modules/manifests plus 9 `.ps1xml`, 3 Python, 4 shell, 1 CMD/BAT, 0 Swift, and 0 C#. These counts include upstream/support code and are not a migration percentage.
 - Batch 75 has been delivered. macOS host Cargo checks passed; Linux target compilation, tests, release packaging, GUI/runtime, and device validation remain unverified.
 - The migration continues; open gates include Kudu full coverage, Android recipe parity/device evidence, remaining pi-rust TUI/extension seams, Windows/Linux verification, and complete legacy reachability review.
+
+## 2026-11-21 Batch 130 Windows service Activity
+- Connected the unified Windows service manager's scans, recovery-record reads, and confirmed change/restore/delete operations to the shared Activity stream. Partial worker outcomes are classified explicitly; summaries are localized and contain counts/action categories only.
+- Focused Rustfmt on the service panel and localization table, localization-key scan, diff check, and locked offline macOS host Cargo check passed. Existing whole-file rustfmt differences in `main.rs` were left untouched; the constructor wiring was directly reviewed. Windows target compilation, tests, GUI, and device validation were not run. The service panel was independently reviewed; no provider behavior or confirmation flow changed.
+- This is a scoped Activity parity slice. Kudu full-scan coverage remains false, legacy-source counts are unchanged, and overall Rust migration remains in progress. Details: `documents/planning/2026-11-21-rust-migration-batch-130-service-activity/`.

@@ -1736,6 +1736,7 @@ impl UnifiedApp {
         #[cfg(windows)]
         let kudu_service_manager_panel = kudu_service_manager_panel::KuduServiceManagerPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduServiceManager),
+            activity_task_handle.clone(),
         );
         #[cfg(windows)]
         let registry_backup_provider: std::sync::Arc<

@@ -53,3 +53,6 @@ These are tracked-file counts, not functional completion rates. Rust counts incl
 - Which Kudu source files remain necessary as data, license/provenance records, or parity reference after Rust coverage?
 - Which supported build/installer workflow publishes `runtimes/cCleanerPlus`, and which Cleaner Plus features still execute from its Python/PySide6 payload versus the unified Rust app?
 - Can the SQLite-backed macOS quarantine cleanup be migrated only after an identity-anchored custom VFS is designed and reviewed? The Batch 96 audit found that the current path-based `rusqlite` API cannot prove the opened database is the scan-time inode or safely anchor its WAL/SHM/journal sidecars.
+
+## Revalidation (2026-11-21)
+- The preceding YARA source-tolerance finding is superseded. Commit `ddc1584b` (Batch 104) added the shared `compile_rule_sources_with_fallback` path and connected it to both the Windows YARA worker and the POSIX updater. Each platform disables untrusted include resolution, compiles the accepted source set after per-source recovery, persists bounded diagnostics, and marks partial rule coverage. The current Kudu full-scan coverage flag remains false for unrelated outstanding parity and validation work.
