@@ -4,7 +4,7 @@
 Restore reproducible checkout metadata for the Android CleanAD gitlink so a fresh parent-repository clone can resolve the exact upstream source used by the Rust recipe catalog. Preserve the pinned commit and MIT license record. This repository-maintenance fix does not claim Android recipe parity.
 
 ## Next Step
-Commit and push the scoped metadata fix, then verify the remote commit and worktree state.
+No remaining work for this source-checkout repair.
 
 ## Current Phase
 Phase 5
@@ -35,8 +35,8 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update existing integration demand/logger and master progress records.
-- [ ] Commit only this fix and push to the already-authorized remote.
-- **Status:** in_progress
+- [x] Commit only this fix and push to the already-authorized remote; verify the remote ref and submodule pin.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

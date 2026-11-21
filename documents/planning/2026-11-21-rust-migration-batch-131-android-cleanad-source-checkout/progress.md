@@ -21,4 +21,4 @@
 | Tests and device operations | Not run; no runtime source changed. |
 
 ### Delivery
-- Existing demand/logger/master progress records are updated; scoped commit and push remain.
+- Commit `d1302e7153c4fe3e3e9183e1e9b68e689e93efa2` was pushed; `git ls-remote` matches `origin/main`. The initialized submodule reports the pinned SHA, and the parent worktree contains only the pre-existing unrelated `release_package.rs` modification.
