@@ -2120,3 +2120,10 @@ Independent review preserved ZIP entry indices in extraction diagnostics while r
 - Added the missing parent `.gitmodules` mapping for `runtimes/android-cleanad`, normalized the existing checkout into the parent submodule store, and initialized it. `git submodule status` matches the pinned upstream commit `ed1cef11e955262caef20a4a90a7c7fe933f816c`; its MIT license remains unchanged.
 - This enables reproducible source checkout only. The current catalog still has 38 diagnostic-only recipes, 301 unsupported source steps, and zero executable Rust actions. Android recipe parity and device verification remain open.
 - Implementation and validation evidence: `documents/planning/2026-11-21-rust-migration-batch-131-android-cleanad-source-checkout/`.
+
+## 2026-11-21 Batch 132 pi-rust provider aliases
+- Material `/provider` accepts exact and uniquely case-insensitive provider IDs, built-in display labels, and configured `models.json` names, including multiword names. Ambiguous names show candidate IDs; the command does not switch or save a default. The upstream extension provider manifest has no display-name field, so extension providers remain ID-addressed.
+- Corrected the migration ledger: app startup, fork, and reload already use the injected bounded extension diagnostics sink and Material diagnostics card. The separate SQLite durable journal, per-extension attribution, and broader callback diagnostics remain open.
+- Independent review retained the existing current-session/saved/configured/first-model preference order, added exact-ID priority when provider IDs differ only by case, and confirmed ambiguity leaves both runtime and default settings unchanged.
+- Validation: focused Rust 2021 rustfmt check, static help/localization-key audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 --target x86_64-apple-darwin -p app-unified -p app-agent` passed. Existing Android recovery/Homebrew dead-code warnings and `block 0.1.6` future-incompatibility notice remain. No tests, UI, provider API calls, or Windows/Linux target/runtime checks were performed.
+- Commit and push status: pending.

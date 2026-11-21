@@ -22,7 +22,7 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         &["model", "m"],
     ),
     (
-        "/provider [id|add|remove <id>]",
+        "/provider [id|display name|add|remove <id>]",
         "agent_chat_command_provider_description",
         &["provider"],
     ),

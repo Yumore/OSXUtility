@@ -22,6 +22,9 @@ mod extension_command_autocomplete;
 use self::extension_command_autocomplete::ExtensionCommandAutocomplete;
 #[path = "agent_chat_ui/help.rs"]
 mod help;
+#[path = "agent_chat_ui/provider_alias.rs"]
+mod provider_alias;
+use self::provider_alias::{resolve_provider_alias, ProviderAliasError};
 #[path = "agent_chat_ui/model_cycle_direction.rs"]
 mod model_cycle_direction;
 use self::model_cycle_direction::ModelCycleDirection;
@@ -4592,21 +4595,28 @@ impl AgentChatPanel {
             self.error = None;
             return true;
         }
-        if !argument.is_empty() {
-            self.command_notice = Some("agent_chat_command_provider_usage");
-            self.command_notice_detail = None;
-            self.provider_switch_persist = false;
-            self.provider_selection_mode = false;
-            self.error = None;
-            return true;
-        }
-
-        let provider_id = action;
-        let Some(model) =
-            preferred_provider_model(&self.available_models, self.model.as_ref(), provider_id)
-        else {
+        let configured_providers = app_agent::load_configured_providers().unwrap_or_default();
+        let provider_id =
+            match resolve_provider_alias(query, &self.available_models, &configured_providers) {
+                Ok(provider_id) => provider_id,
+                Err(ProviderAliasError::Ambiguous(provider_ids)) => {
+                    self.command_notice = Some("agent_chat_command_provider_ambiguous");
+                    self.command_notice_detail = Some(safe_provider_candidates(&provider_ids));
+                    self.provider_switch_persist = false;
+                    self.provider_selection_mode = false;
+                    self.error = None;
+                    return true;
+                }
+                Err(ProviderAliasError::NotFound) => query.to_owned(),
+            };
+        let Some(model) = preferred_provider_model(
+            &self.available_models,
+            self.model.as_ref(),
+            &provider_id,
+            &configured_providers,
+        ) else {
             self.command_notice = Some("agent_chat_command_provider_unavailable");
-            self.command_notice_detail = Some(safe_provider_label(provider_id));
+            self.command_notice_detail = Some(safe_provider_label(&provider_id));
             self.provider_switch_persist = false;
             self.error = None;
             return true;
@@ -8318,16 +8328,34 @@ fn preferred_provider_model(
     models: &[app_agent::ai::Model],
     current: Option<&app_agent::ai::Model>,
     provider_id: &str,
+    configured_providers: &[app_agent::ConfiguredProvider],
 ) -> Option<app_agent::ai::Model> {
-    let candidates = models
+    let exact_candidates = models
         .iter()
-        .filter(|model| model.provider.eq_ignore_ascii_case(provider_id))
+        .filter(|model| model.provider == provider_id)
         .collect::<Vec<_>>();
+    let candidates = if exact_candidates.is_empty() {
+        let case_insensitive_provider_ids = models
+            .iter()
+            .filter(|model| model.provider.eq_ignore_ascii_case(provider_id))
+            .map(|model| model.provider.clone())
+            .collect::<BTreeSet<_>>();
+        if case_insensitive_provider_ids.len() != 1 {
+            return None;
+        }
+        let canonical_provider_id = case_insensitive_provider_ids.first()?;
+        models
+            .iter()
+            .filter(|model| model.provider == *canonical_provider_id)
+            .collect::<Vec<_>>()
+    } else {
+        exact_candidates
+    };
     if candidates.is_empty() {
         return None;
     }
-    if let Some(current) = current.filter(|model| model.provider.eq_ignore_ascii_case(provider_id))
-    {
+    let canonical_provider_id = candidates.first()?.provider.as_str();
+    if let Some(current) = current {
         if let Some(model) = candidates
             .iter()
             .find(|model| model_key(model) == model_key(current))
@@ -8341,7 +8369,18 @@ fn preferred_provider_model(
         settings
             .default_provider
             .as_deref()
-            .filter(|saved_provider| saved_provider.eq_ignore_ascii_case(provider_id))
+            .filter(|saved_provider| {
+                if *saved_provider == canonical_provider_id {
+                    return true;
+                }
+                let matching_provider_ids = models
+                    .iter()
+                    .filter(|model| model.provider.eq_ignore_ascii_case(saved_provider))
+                    .map(|model| model.provider.clone())
+                    .collect::<BTreeSet<_>>();
+                matching_provider_ids.len() == 1
+                    && matching_provider_ids.contains(canonical_provider_id)
+            })
             .and(settings.default_model.as_deref())
     });
     if let Some(model) = saved_default.and_then(|model_id| {
@@ -8352,14 +8391,16 @@ fn preferred_provider_model(
         return Some((*model).clone());
     }
 
-    let configured_default = app_agent::load_configured_providers()
-        .ok()
-        .and_then(|providers| {
-            providers
-                .into_iter()
-                .find(|provider| provider.id.eq_ignore_ascii_case(provider_id))
-                .map(|provider| provider.model_id)
-        })
+    let configured_matches = configured_providers
+        .iter()
+        .filter(|provider| provider.id.eq_ignore_ascii_case(canonical_provider_id))
+        .collect::<Vec<_>>();
+    let configured_default = configured_matches
+        .iter()
+        .find(|provider| provider.id == canonical_provider_id)
+        .copied()
+        .or_else(|| (configured_matches.len() == 1).then(|| configured_matches[0]))
+        .map(|provider| provider.model_id.clone())
         .filter(|model_id| !model_id.is_empty());
     if let Some(model) = configured_default.and_then(|model_id| {
         candidates
@@ -8386,6 +8427,25 @@ fn safe_provider_label(provider_id: &str) -> String {
         .filter(|character| !character.is_control())
         .take(128)
         .collect()
+}
+
+fn safe_provider_candidates(provider_ids: &[String]) -> String {
+    const MAX_VISIBLE_CANDIDATES: usize = 8;
+    let mut labels = provider_ids
+        .iter()
+        .take(MAX_VISIBLE_CANDIDATES)
+        .map(|provider_id| {
+            provider_id
+                .chars()
+                .filter(|character| !character.is_control())
+                .take(128)
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>();
+    if provider_ids.len() > MAX_VISIBLE_CANDIDATES {
+        labels.push("…".to_owned());
+    }
+    labels.join(", ").chars().take(2048).collect()
 }
 
 fn model_key(model: &app_agent::ai::Model) -> (String, String) {

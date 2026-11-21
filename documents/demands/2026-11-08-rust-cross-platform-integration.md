@@ -1068,6 +1068,7 @@ Windows 右键菜单扫描和禁用/启用/删除操作现在进入共享 Activi
 
 这些接口限制已记录为未完成项；不影响已集成的扩展状态、面板和编辑器文本行为。当前没有新增运行验证。
 
+
 ## 2026-11-18 Cleaner Plus 操作日志迁移复核
 
 旧 Python UI 的五个页面日志区对应清理规则、大文件、卸载、计划任务和 More Clean 操作。统一 Rust Material UI 将这些操作移到 Activity：页面显示各自候选与详细结果，Activity 按任务保留阶段、计数、状态和结果，诊断导出纳入最多 100 个近期任务并按类别分组。任务中心另保留最多 1,200 条会话事件；每任务最多 200 行/50 KB，会话最多 200 KB。
@@ -2117,3 +2118,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 
 - 修复 Android CleanAD 父仓库 gitlink 缺少 `.gitmodules` 映射的问题；重新克隆后可按固定提交获取来源。上游为 `https://github.com/rddmwmddr/android-ad-cleaner.git`，父仓库继续固定在 `ed1cef11e955262caef20a4a90a7c7fe933f816c`，该版本 MIT 许可声明保留在嵌套来源中，本批没有改动上游文件或许可。
 - 此修复只恢复来源获取可复现性；机型目录仍有 38 条诊断型配方、301 个未支持步骤、0 个可执行 Rust action。设备实测和功能对等仍待完成。实现与验证见 `documents/planning/2026-11-21-rust-migration-batch-131-android-cleanad-source-checkout/`。
+
+## 2026-11-21 pi-rust slash command 与扩展诊断复核
+
+Material `/provider` 现支持精确 Provider ID、唯一大小写不敏感 ID、pi-rust 内置展示名，以及 `models.json` 自定义 Provider 名称；多词名称可直接匹配。名称冲突时提示候选 ID，不会切换或保存默认项。扩展 Provider 的固定上游 `ProviderManifest` 没有展示名字段，仍使用其 Provider ID。
+
+扩展 loader warning/unsupported 诊断已通过 `prepare_extensions_with_diagnostics` 接入 app 启动、fork 与 reload 路径。诊断最多保留 32 条、每条 512 字符；Material 聊天提供可关闭的诊断卡。应用没有绕过上游的扩展生命周期、资源预检或 ActionBridge。
+
+可选 SQLite durable session journal、逐扩展归属及完整 callback 诊断仍未接入；SQLite writer 与 JSONL transcript store 仍需完整定义双写、恢复和保留策略。上游 `rpi-server` 仍由独立 `rpi-package` 扩展提供，本工程不另造协议服务端。
