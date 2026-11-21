@@ -1,4 +1,4 @@
-# Progress Log (updated 2026-11-19)
+# Progress Log (updated 2026-11-21)
 
 - 2026-11-18: Started the next four-way Rust migration round (POSIX Kudu parity; Cleaner Plus locator-write diagnostics; Linux YARA resource discovery; Defender maintenance CLI/PowerShell parity). The plan remains at the repository-mandated path; the bundled resolver only searches `.planning/`, so its empty result was worked around by using the explicit path. Starting worktree was clean. No tests were requested or run.
 
@@ -2115,3 +2115,8 @@ Independent review preserved ZIP entry indices in extraction diagnostics while r
 - Connected the unified Windows service manager's scans, recovery-record reads, and confirmed change/restore/delete operations to the shared Activity stream. Partial worker outcomes are classified explicitly; summaries are localized and contain counts/action categories only.
 - Focused Rustfmt on the service panel and localization table, localization-key scan, diff check, and locked offline macOS host Cargo check passed. Existing whole-file rustfmt differences in `main.rs` were left untouched; the constructor wiring was directly reviewed. Windows target compilation, tests, GUI, and device validation were not run. The service panel was independently reviewed; no provider behavior or confirmation flow changed.
 - This is a scoped Activity parity slice. Kudu full-scan coverage remains false, legacy-source counts are unchanged, and overall Rust migration remains in progress. Details: `documents/planning/2026-11-21-rust-migration-batch-130-service-activity/`.
+
+## 2026-11-21 Batch 131 Android CleanAD source reproducibility
+- Added the missing parent `.gitmodules` mapping for `runtimes/android-cleanad`, normalized the existing checkout into the parent submodule store, and initialized it. `git submodule status` matches the pinned upstream commit `ed1cef11e955262caef20a4a90a7c7fe933f816c`; its MIT license remains unchanged.
+- This enables reproducible source checkout only. The current catalog still has 38 diagnostic-only recipes, 301 unsupported source steps, and zero executable Rust actions. Android recipe parity and device verification remain open.
+- Implementation and validation evidence: `documents/planning/2026-11-21-rust-migration-batch-131-android-cleanad-source-checkout/`.

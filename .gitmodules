@@ -1,0 +1,3 @@
+[submodule "runtimes/android-cleanad"]
+	path = runtimes/android-cleanad
+	url = https://github.com/rddmwmddr/android-ad-cleaner.git

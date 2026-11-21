@@ -2112,3 +2112,8 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Windows 服务管理的扫描、恢复记录读取以及确认后的批量修改/恢复/删除现接入共享 Activity 任务流，显示运行阶段和终态；扫描截断/警告、不可读恢复记录及部分成功操作标记为 `Partial`。
 - Activity 标题、阶段和摘要提供简中/繁中/英语。共享摘要只包含服务数量、警告/不可读数量和本地化操作类别；服务名称、恢复记录 ID、路径与 provider 诊断仍只留在原服务面板。provider 行为、确认和服务操作结果处理未改变。
 - macOS x86_64 锁定离线 `cargo check`、`language.rs` 与服务面板定向 Rustfmt、13 个本地化键静态检查、`git diff --check` 通过。Windows Rust target 未安装，服务面板通过格式检查；`main.rs` 整文件 rustfmt 存在既有模块顺序/格式差异，因此仅直接复核新增构造器参数，未应用无关格式变更。Windows cfg 分支仅做静态复核；未运行测试、GUI 或设备验证。此项仅覆盖 Windows 服务管理，不代表工程迁移完成或 Kudu 全扫描覆盖完成。实现记录见 `documents/planning/2026-11-21-rust-migration-batch-130-service-activity/`。
+
+## 2026-11-21 Batch 131 Android CleanAD 来源仓库可复现性
+
+- 修复 Android CleanAD 父仓库 gitlink 缺少 `.gitmodules` 映射的问题；重新克隆后可按固定提交获取来源。上游为 `https://github.com/rddmwmddr/android-ad-cleaner.git`，父仓库继续固定在 `ed1cef11e955262caef20a4a90a7c7fe933f816c`，该版本 MIT 许可声明保留在嵌套来源中，本批没有改动上游文件或许可。
+- 此修复只恢复来源获取可复现性；机型目录仍有 38 条诊断型配方、301 个未支持步骤、0 个可执行 Rust action。设备实测和功能对等仍待完成。实现与验证见 `documents/planning/2026-11-21-rust-migration-batch-131-android-cleanad-source-checkout/`。
