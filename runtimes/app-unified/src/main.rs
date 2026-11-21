@@ -400,6 +400,8 @@ mod platform;
 mod onboarding;
 #[path = "features/platform/process_memory_trim.rs"]
 mod process_memory_trim;
+#[path = "features/platform/cjk_font.rs"]
+mod cjk_font;
 #[path = "features/platform/language.rs"]
 mod language;
 #[path = "features/platform/cleaner_language_pack.rs"]
@@ -1607,6 +1609,7 @@ impl UnifiedApp {
     }
 
     fn new(context: &egui::Context) -> Self {
+        cjk_font::install_cjk_fallback(context);
         let (mut preferences, preferences_error) =
             match user_preferences::UserPreferences::load() {
                 Ok(preferences) => (preferences, None),

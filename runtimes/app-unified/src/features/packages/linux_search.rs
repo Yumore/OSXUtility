@@ -241,7 +241,11 @@ mod tests {
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-        for manager in [Manager::Dpkg, Manager::Rpm, Manager::Pacman] {
+        for manager in [
+            SearchManager::Apt,
+            SearchManager::Dnf,
+            SearchManager::Pacman,
+        ] {
             assert_eq!(search_with(manager, &script, "curl").unwrap().len(), 1);
         }
         fs::remove_dir_all(root).unwrap();
