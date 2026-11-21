@@ -10361,7 +10361,7 @@ fn run_application() -> eframe::Result<()> {
     {
         let event_loop =
             winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
-        let _finder_delegate = finder_uninstall::install_application_delegate()
+        finder_uninstall::install_application_delegate()
             .map_err(|error| eframe::Error::AppCreation(std::io::Error::other(error).into()))?;
         let mut app = eframe::create_native(
             application_title,

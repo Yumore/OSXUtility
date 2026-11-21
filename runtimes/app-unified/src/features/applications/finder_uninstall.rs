@@ -1,12 +1,14 @@
 use objc2_app_kit_legacy::{NSApplication, NSApplicationDelegate, NSApplicationDelegateReply};
 use objc2_finder_sync::FIFinderSyncController;
 use objc2_foundation_legacy::{
-    MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSString, NSURL,
+    MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSString, NSURL,
 };
+use objc2_legacy::ffi;
 use objc2_legacy::rc::Retained;
-use objc2_legacy::runtime::{Bool, ProtocolObject};
-use objc2_legacy::{declare_class, msg_send_id, mutability, ClassType, DeclaredClass};
+use objc2_legacy::runtime::Bool;
+use objc2_legacy::{declare_class, mutability, ClassType, DeclaredClass};
 use std::collections::BTreeSet;
+use std::ffi::CStr;
 use std::path::{Component, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -30,32 +32,19 @@ declare_class!(
     }
 
     impl DeclaredClass for FinderApplicationDelegate {
-        type Ivars = Retained<ProtocolObject<dyn NSApplicationDelegate>>;
+        // These handlers are installed on winit's existing delegate class, so
+        // the class is only a carrier for Objective-C method implementations
+        // and is never instantiated (and never owns an ivar).
+        type Ivars = ();
     }
 
     unsafe impl NSObjectProtocol for FinderApplicationDelegate {}
 
+    // Only the optional open handlers are implemented here. Launch and
+    // termination notifications stay with winit's own delegate, which remains
+    // installed on NSApplication; replacing that delegate makes winit 0.30
+    // panic in `ApplicationDelegate::get` and abort the process.
     unsafe impl NSApplicationDelegate for FinderApplicationDelegate {
-        #[method(applicationDidFinishLaunching:)]
-        fn application_did_finish_launching(&self, notification: &NSNotification) {
-            // SAFETY: This is the system launch notification forwarded to the
-            // exact delegate returned by NSApplication before replacement.
-            unsafe {
-                self.ivars()
-                    .applicationDidFinishLaunching(notification);
-            }
-        }
-
-        #[method(applicationWillTerminate:)]
-        fn application_will_terminate(&self, notification: &NSNotification) {
-            // SAFETY: This is the system termination notification forwarded to
-            // the exact delegate returned by NSApplication before replacement.
-            unsafe {
-                self.ivars()
-                    .applicationWillTerminate(notification);
-            }
-        }
-
         #[method(application:openURLs:)]
         fn application_open_urls(&self, application: &NSApplication, urls: &NSArray<NSURL>) {
             let mut requested = BTreeSet::new();
@@ -140,32 +129,101 @@ declare_class!(
     }
 );
 
-impl FinderApplicationDelegate {
-    fn new(
-        marker: MainThreadMarker,
-        winit_delegate: Retained<ProtocolObject<dyn NSApplicationDelegate>>,
-    ) -> Retained<Self> {
-        let this = marker.alloc().set_ivars(winit_delegate);
-        unsafe { msg_send_id![super(this), init] }
-    }
-}
-
 pub(super) fn open_extension_management_interface() {
     // SAFETY: This action is triggered from the AppKit-backed UI event thread.
     unsafe { FIFinderSyncController::showExtensionManagementInterface() };
 }
 
-pub(super) fn install_application_delegate() -> Result<Retained<FinderApplicationDelegate>, String>
-{
+/// Install the Finder/URL and archive open handlers without replacing the
+/// delegate that winit registered on `NSApplication`.
+///
+/// winit 0.30 requires `NSApp.delegate` to remain its own
+/// `WinitApplicationDelegate` instance. `ApplicationDelegate::get` panics with
+/// "tried to get a delegate that was not the one Winit has registered" if the
+/// delegate is swapped, and because that panic happens inside an AppKit
+/// callback it cannot unwind and aborts the process (SIGABRT).
+///
+/// Instead of swapping the instance, add the three optional
+/// `NSApplicationDelegate` open handlers to winit's existing delegate class.
+/// The delegate object (and its ivars / event-loop state) stays untouched, so
+/// winit keeps working and AppKit still dispatches `openURLs:` / `openFile:` /
+/// `openFiles:` to our implementations.
+pub(super) fn install_application_delegate() -> Result<(), String> {
     let marker = MainThreadMarker::new()
         .ok_or_else(|| "The Finder URL handler must be installed on the main thread.".to_owned())?;
     let application = NSApplication::sharedApplication(marker);
-    // SAFETY: The event loop has installed its AppKit delegate on this process.
+    // SAFETY: `EventLoop::build` has installed winit's AppKit delegate.
     let winit_delegate = unsafe { application.delegate() }
         .ok_or_else(|| "winit did not install its macOS application delegate.".to_owned())?;
-    let delegate = FinderApplicationDelegate::new(marker, winit_delegate);
-    application.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    Ok(delegate)
+
+    // SAFETY: the delegate is a live Objective-C object; `object_getClass`
+    // returns winit's `WinitApplicationDelegate` class.
+    let delegate_object = Retained::as_ptr(&winit_delegate) as *const ffi::objc_object;
+    let delegate_class = unsafe { ffi::object_getClass(delegate_object) };
+    if delegate_class.is_null() {
+        return Err("Could not resolve winit's application delegate class.".to_owned());
+    }
+    // Accessing `class()` also guarantees the declared class is registered.
+    let handler_class = FinderApplicationDelegate::class() as *const _ as *const ffi::objc_class;
+    if handler_class.is_null() {
+        return Err("Could not resolve the Finder URL handler class.".to_owned());
+    }
+
+    const OPEN_SELECTORS: [&CStr; 3] = [
+        c"application:openURLs:",
+        c"application:openFile:",
+        c"application:openFiles:",
+    ];
+    for selector_name in OPEN_SELECTORS {
+        // SAFETY: each name is a NUL-terminated static C string.
+        let selector = unsafe { ffi::sel_registerName(selector_name.as_ptr()) };
+        if selector.is_null() {
+            return Err(format!(
+                "Could not register selector {}.",
+                selector_name.to_string_lossy()
+            ));
+        }
+        // Never overwrite a handler that a future winit version may provide.
+        let existing = unsafe { ffi::class_getInstanceMethod(delegate_class, selector) };
+        if !existing.is_null() {
+            continue;
+        }
+        // SAFETY: `handler_class` was produced by `declare_class!`; these
+        // optional delegate methods carry the correct Objective-C encodings.
+        let method = unsafe { ffi::class_getInstanceMethod(handler_class, selector) };
+        if method.is_null() {
+            return Err(format!(
+                "Finder URL handler is missing {}.",
+                selector_name.to_string_lossy()
+            ));
+        }
+        let implementation = unsafe { ffi::method_getImplementation(method) };
+        let types = unsafe { ffi::method_getTypeEncoding(method) };
+        if types.is_null() {
+            return Err(format!(
+                "Finder URL handler has no type encoding for {}.",
+                selector_name.to_string_lossy()
+            ));
+        }
+        // SAFETY: `class_addMethod` installs a static IMP with the exact type
+        // encoding from the declared class. The delegate instance itself is
+        // not replaced, so winit's `ApplicationDelegate::get` still succeeds.
+        let _ = unsafe {
+            ffi::class_addMethod(
+                delegate_class as *mut ffi::objc_class,
+                selector,
+                implementation,
+                types,
+            )
+        };
+        if unsafe { ffi::class_getInstanceMethod(delegate_class, selector) }.is_null() {
+            return Err(format!(
+                "Could not install {}.",
+                selector_name.to_string_lossy()
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn take_application_paths() -> Vec<PathBuf> {
