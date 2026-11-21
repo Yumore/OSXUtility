@@ -32,4 +32,4 @@
 ## Delivery
 - Rebuilt Release with locked offline LTO (25m 41s) and repackaged `dist/OSXUtility-Unified.app`. The previous dist bundle was moved to `outputs/OSXUtility.dist-pre-cjk-20261121.app` because the packager refuses to overwrite an existing output.
 - The previously installed app was backed up to `outputs/OSXUtility.pre-cjk-20261121.app`; the fixed app is installed at `/Applications/OSXUtility.app` (main binary SHA changed from `8fa1e408…` to `b6e22f88…`).
-- Commit and push status: pending final commit.
+- Delivered as `e2db653b` (`fix(ui): install system CJK fallback font for Chinese text`) and pushed to `origin/main`; local `HEAD` and `origin/main` match. The pre-existing `.DS_Store` modification remains unstaged.
