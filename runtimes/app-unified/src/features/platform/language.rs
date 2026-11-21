@@ -2362,6 +2362,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_remote_description" => ["连接已运行 rpi-server 扩展的 pi-rust 服务端。服务端需由上游 rpi-package 单独安装并启动。", "連線至已執行 rpi-server 擴充功能的 pi-rust 伺服器。伺服器需另外安裝並啟動上游 rpi-package。", "Connect to a pi-rust server running the rpi-server extension. The server is installed and started separately from the upstream rpi-package."],
         "agent_remote_address" => ["服务端地址", "伺服器位址", "Server address"],
         "agent_remote_token" => ["认证令牌", "驗證權杖", "Authentication token"],
+        "agent_remote_token_env_hint" => ["留空时使用 RPI_SERVER_TOKEN 环境变量；此处输入的值优先。", "留空時使用 RPI_SERVER_TOKEN 環境變數；此處輸入的值優先。", "Leave empty to use the RPI_SERVER_TOKEN environment variable; a value entered here takes precedence."],
         "agent_remote_plaintext_notice" => ["当前上游 TCP 协议不加密。令牌和对话内容会以明文传输；仅连接可信的本机或网络端点。", "目前上游 TCP 協定不加密。權杖與對話內容會以明文傳輸；僅連線至可信任的本機或網路端點。", "The upstream TCP protocol is unencrypted. Tokens and conversation data travel in cleartext; connect only to a trusted local or network endpoint."],
         "agent_remote_connect" => ["连接", "連線", "Connect"],
         "agent_remote_connecting" => ["正在连接远程服务…", "正在連線至遠端服務…", "Connecting to remote service…"],

@@ -297,6 +297,7 @@
 
 - AI 助手页增加独立远程会话视图，基于 `RemoteDriver` 显示 assistant/thinking/tool 活动和远端扩展 ask-user 表单；可发送 prompt、abort，并设置模型、thinking level 和活动工具名。对话渲染使用上游 Material Markdown theme；远程图片当前仅显示字节数占位。
 - 地址与 token 只保留在面板内存；遮蔽表单中的 token 在认证成功、断开或离开远程页后清除，握手副本使用 `Zeroizing`，仅认证失败时为便于重试继续留在遮蔽表单中。连接设置不持久化，命令和连接使用有界超时，断开会请求上游 stop_session。远端错误只映射为本地化通用消息；上游 JSONL 行解析没有帧大小上限。
+- 远程令牌跟随上游 `--connect` 优先级：面板输入（非空白）优先，留空时读取 `RPI_SERVER_TOKEN` 并 trim，空白值视为未提供；两个来源均以 `Zeroizing` 进入握手，界面只显示“留空时使用环境变量”的三语提示，不展示、不持久化令牌。
 - 地址为 `host:port`；本地 TCP JSON-RPC 不加密。界面始终提示令牌和会话明文传输。服务端是上游独立 `rpi-package` 的 `rpi-server` 扩展，不随本工程安装或自动启动；该扩展必须兼容本工程固定的 pi-rust revision。
 - telemetry 审计记录：固定 revision 的 telemetry 只有本地 span/JSON writer、默认 no-op，未发现生产调用点、遥测端点、远程 exporter 或隐私设置；本轮不制造空操作开关。
 - 独立复核范围：连接失败/超时和取消、token 清理、prompt/abort/模型/thinking/tool commands、远程扩展单选/多选/输入与取消、session 关闭、事件和文本上限、明文传输披露；未运行真实服务端或 UI，因此互操作和视觉行为尚未验证。

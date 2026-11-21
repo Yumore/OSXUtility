@@ -22,6 +22,16 @@ const REMOTE_JSON_LIMIT: usize = 16 * 1024;
 const REMOTE_IMAGE_PREVIEW_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const REMOTE_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const REMOTE_COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+const REMOTE_TOKEN_ENV: &str = "RPI_SERVER_TOKEN";
+
+/// Resolve the connect token with the pinned upstream precedence: an explicit
+/// panel value wins, then a trimmed non-empty environment value.
+fn resolve_remote_token(field: &str, env_token: Option<&str>) -> Zeroizing<String> {
+    if !field.trim().is_empty() {
+        return Zeroizing::new(field.to_owned());
+    }
+    Zeroizing::new(env_token.unwrap_or_default().trim().to_owned())
+}
 
 enum WorkerCommand {
     Driver(DriverCommand),
@@ -234,6 +244,7 @@ impl AgentRemotePanel {
                         .desired_width(240.0),
                 );
             });
+            ui.weak(language::text(language, "agent_remote_token_env_hint"));
             if ui
                 .add_enabled(
                     !self.address.trim().is_empty(),
@@ -330,7 +341,10 @@ impl AgentRemotePanel {
 
     fn connect(&mut self, context: &egui::Context) {
         let address = self.address.trim().to_owned();
-        let token = Zeroizing::new(self.token.clone());
+        let token = {
+            let env_token = std::env::var(REMOTE_TOKEN_ENV).ok().map(Zeroizing::new);
+            resolve_remote_token(&self.token, env_token.as_ref().map(|value| value.as_str()))
+        };
         let (event_sender, event_receiver) = mpsc::channel();
         let event_sink = PanelEventSink {
             sender: event_sender,
@@ -1162,5 +1176,31 @@ fn bounded_json(value: &Value) -> String {
             "{}…",
             text.chars().take(REMOTE_JSON_LIMIT).collect::<String>()
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_remote_token;
+
+    #[test]
+    fn panel_token_takes_precedence_without_trimming() {
+        let token = resolve_remote_token("  panel-token  ", Some(" env-token "));
+        assert_eq!(token.as_str(), "  panel-token  ");
+    }
+
+    #[test]
+    fn env_token_is_trimmed_when_panel_is_empty() {
+        let token = resolve_remote_token("   ", Some("  env-token \n"));
+        assert_eq!(token.as_str(), "env-token");
+    }
+
+    #[test]
+    fn whitespace_only_env_token_is_absent() {
+        let token = resolve_remote_token("", Some(" \t\n "));
+        assert!(token.is_empty());
+
+        let token = resolve_remote_token("", None);
+        assert!(token.is_empty());
     }
 }
