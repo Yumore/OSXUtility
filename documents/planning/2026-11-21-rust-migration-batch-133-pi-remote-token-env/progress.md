@@ -25,4 +25,5 @@
 | Secret handling review | Passed; no token is rendered, persisted, logged, or exported by this path. |
 
 ### Delivery
-Pending final diff review and commit.
+- Commit `eda89e25a66104b625cdea15063ef412a156dc0f` (`feat(agent): honor RPI_SERVER_TOKEN for remote auth`) was pushed to `origin/main`; local `HEAD` and `origin/main` both resolve to that SHA.
+- The pre-existing `.DS_Store` modification remains unstaged and untouched. `git ls-remote` was not needed because the push output and local remote-tracking ref agree.

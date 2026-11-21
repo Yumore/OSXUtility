@@ -38,10 +38,10 @@ Phase 5
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Update batch records and the master migration ledger.
-- [ ] Review the final diff, stage only this batch's files, and leave the pre-existing `.DS_Store` modification untouched.
-- [ ] Commit and push only after verification passes; record the resulting commit and remote synchronization.
-- **Status:** pending
+- [x] Update batch records and the master migration ledger.
+- [x] Review the final diff, stage only this batch's files, and leave the pre-existing `.DS_Store` modification untouched.
+- [x] Commit and push only after verification passes; record the resulting commit and remote synchronization.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
