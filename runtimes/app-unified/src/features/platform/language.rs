@@ -220,6 +220,15 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         _ => 2,
     };
     let values = match key {
+        "preferences_nav" => ["偏好设置", "偏好設定", "Preferences"],
+        "preferences_title" => ["偏好设置", "偏好設定", "Preferences"],
+        "preferences_description" => [
+            "在此管理应用的外观、语言、通知与系统托盘行为。",
+            "在此管理應用程式的外觀、語言、通知與系統匣行為。",
+            "Manage appearance, language, notifications, and system tray behavior here.",
+        ],
+        "preferences_appearance" => ["外观", "外觀", "Appearance"],
+        "preferences_notifications" => ["通知", "通知", "Notifications"],
         "workspace" => ["工作区", "工作區", "Workspace"],
         "material_workspace" => ["Material 工作区", "Material 工作區", "Material workspace"],
         "language" => ["语言", "語言", "Language"],
@@ -2351,6 +2360,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "context_menu_history_failed_detail" => ["操作失败；请查看页面详情。", "操作失敗；請查看頁面詳細資料。", "Operation failed; see the page for details."],
         "nav_overview" => ["概览", "概覽", "Overview"],
         "nav_about" => ["关于", "關於", "About"],
+        "nav_preferences" => ["偏好设置", "偏好設定", "Preferences"],
         "nav_activity" => ["任务中心", "任務中心", "Activity"],
         "nav_ai_agent" => ["AI 助手", "AI 助理", "AI agent"],
         "agent_page_title" => ["pi-rust AI 助手", "pi-rust AI 助理", "pi-rust AI assistant"],
@@ -9766,6 +9776,7 @@ pub(crate) fn navigation_label(language: Language, label: &str) -> String {
     let key = match label {
         "Overview" => "nav_overview",
         "About" => "nav_about",
+        "Preferences" => "nav_preferences",
         "Activity" => "nav_activity",
         "AI agent" => "nav_ai_agent",
         "Android help" => "nav_android_help",
@@ -9797,4 +9808,34 @@ pub(crate) fn navigation_label(language: Language, label: &str) -> String {
         _ => return label.to_owned(),
     };
     text(language, key).to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preferences_labels_cover_all_languages() {
+        for language in [
+            Language::SimplifiedChinese,
+            Language::TraditionalChinese,
+            Language::English,
+        ] {
+            assert_eq!(
+                navigation_label(language, "Preferences"),
+                text(language, "preferences_nav")
+            );
+            for key in [
+                "preferences_title",
+                "preferences_description",
+                "preferences_appearance",
+                "preferences_notifications",
+            ] {
+                assert!(!text(language, key).is_empty(), "missing label for {key}");
+            }
+        }
+        assert_eq!(text(Language::SimplifiedChinese, "preferences_nav"), "偏好设置");
+        assert_eq!(text(Language::TraditionalChinese, "preferences_nav"), "偏好設定");
+        assert_eq!(text(Language::English, "preferences_nav"), "Preferences");
+    }
 }

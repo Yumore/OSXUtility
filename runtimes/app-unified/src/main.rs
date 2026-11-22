@@ -497,6 +497,7 @@ use zeroize::Zeroize;
 enum Page {
     Overview,
     About,
+    Preferences,
     Activity,
     Agent,
     AndroidHelp,
@@ -8468,6 +8469,234 @@ impl UnifiedApp {
             }
         }
     }
+
+    /// Renders the Preferences page. These controls previously lived in the
+    /// top bar; the header now only carries the app identity and an entry button.
+    fn show_preferences(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let theme = self.theme;
+        ui.heading(language::text(language, "preferences_title"));
+        ui.label(language::text(language, "preferences_description"));
+        ui.add_space(12.0);
+        egui::ScrollArea::vertical()
+            .id_salt("preferences_page_content")
+            .show(ui, |ui| {
+                material_card(ui, theme, |ui| {
+                    ui.strong(language::text(language, "preferences_appearance"));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label(language::text(language, "theme"));
+                        egui::ComboBox::from_id_salt("preferences_ui_theme")
+                            .selected_text(theme_preference_label(language, self.preferences.theme))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.preferences.theme,
+                                    theme_choice::ThemeChoice::System,
+                                    language::text(language, "theme_system"),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.theme,
+                                    theme_choice::ThemeChoice::Light,
+                                    language::text(language, "theme_light"),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.theme,
+                                    theme_choice::ThemeChoice::Dark,
+                                    language::text(language, "theme_dark"),
+                                );
+                            });
+                    });
+                });
+                ui.add_space(10.0);
+                material_card(ui, theme, |ui| {
+                    ui.strong(language::text(language, "language"));
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label(language::text(language, "language"));
+                        egui::ComboBox::from_id_salt("preferences_ui_language")
+                            .selected_text(self.preferences.language.native_label())
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::System,
+                                    language::Language::System.native_label(),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::SimplifiedChinese,
+                                    "简体中文",
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::TraditionalChinese,
+                                    "繁體中文",
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::English,
+                                    "English",
+                                );
+                            });
+                    });
+                });
+                ui.add_space(10.0);
+                material_card(ui, theme, |ui| {
+                    ui.strong(language::text(language, "preferences_notifications"));
+                    ui.add_space(8.0);
+                    ui.checkbox(
+                        &mut self.preferences.download_notifications_enabled,
+                        language::text(language, "download_notifications"),
+                    )
+                    .on_hover_text(language::text(
+                        language,
+                        "download_notifications_description",
+                    ));
+                });
+                ui.add_space(10.0);
+                #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+                material_card(ui, theme, |ui| {
+                    ui.strong(language::text(language, "application_tray_settings"));
+                    ui.add_space(8.0);
+                    ui.checkbox(
+                        &mut self.preferences.application_tray_enabled,
+                        language::text(language, "application_tray_enabled"),
+                    )
+                    .on_hover_text(language::text(
+                        language,
+                        "application_tray_enabled_description",
+                    ));
+                    ui.add_enabled_ui(self.preferences.application_tray_enabled, |ui| {
+                        ui.checkbox(
+                            &mut self.preferences.application_tray_start_hidden,
+                            language::text(language, "application_tray_start_hidden"),
+                        )
+                        .on_hover_text(language::text(
+                            language,
+                            "application_tray_start_hidden_description",
+                        ));
+                    });
+                });
+                #[cfg(windows)]
+                {
+                    ui.add_space(10.0);
+                    material_card(ui, theme, |ui| {
+                        ui.strong(language::text(language, "rule_manager_settings"));
+                        ui.add_space(8.0);
+                        egui::ComboBox::from_id_salt("preferences_rule_settings")
+                            .selected_text(language::text(language, "rule_manager_settings"))
+                            .show_ui(ui, |ui| {
+                                ui.checkbox(
+                                    &mut self.preferences.ccleaner_auto_save,
+                                    language::text(language, "rule_manager_auto_save"),
+                                )
+                                .on_hover_text(language::text(
+                                    language,
+                                    "rule_manager_auto_save_description",
+                                ));
+                            });
+                    });
+                    ui.add_space(10.0);
+                    material_card(ui, theme, |ui| {
+                        ui.strong(language::text(language, "ccleaner_data_directory"));
+                        ui.add_space(8.0);
+                        let current_directory =
+                            app_platform_windows::current_ccleaner_data_directory()
+                                .map_err(|error| error.to_string());
+                        if current_directory.is_err() {
+                            if !self.ccleaner_config_directory_read_failed {
+                                self.record_session_error(
+                                    "Read Cleaner Plus data directory",
+                                    "The selected Cleaner Plus data directory could not be read.",
+                                    3,
+                                );
+                                self.ccleaner_config_directory_read_failed = true;
+                            }
+                        } else {
+                            self.ccleaner_config_directory_read_failed = false;
+                        }
+                        let ccleaner_busy = self.ccleaner_rule_store_panel.is_busy()
+                            || self.ccleaner_rule_execution_panel.is_busy()
+                            || self.ccleaner_rule_estimate_panel.is_busy()
+                            || self
+                                .legacy_ccleaner_config_migration_panel
+                                .blocks_directory_change();
+                        egui::ComboBox::from_id_salt("preferences_ccleaner_data_directory")
+                            .selected_text(language::text(language, "ccleaner_data_directory"))
+                            .show_ui(ui, |ui| {
+                                match current_directory.as_ref() {
+                                    Ok(path) => {
+                                        ui.label(path.to_string_lossy().into_owned());
+                                    }
+                                    Err(error) => {
+                                        ui.colored_label(app_material::error(), error.as_str());
+                                    }
+                                }
+                                if let Some(error) = self.ccleaner_config_directory_error.as_deref()
+                                {
+                                    ui.colored_label(app_material::error(), error);
+                                }
+                                if self.ccleaner_config_directory_changed {
+                                    ui.colored_label(
+                                        app_material::success(),
+                                        language::text(language, "ccleaner_data_directory_changed"),
+                                    );
+                                }
+                                ui.add_enabled_ui(!ccleaner_busy, |ui| {
+                                    if ui
+                                        .button(language::text(
+                                            language,
+                                            "ccleaner_data_directory_choose",
+                                        ))
+                                        .clicked()
+                                    {
+                                        if let Some(directory) =
+                                            rfd::FileDialog::new().pick_folder()
+                                        {
+                                            self.change_ccleaner_data_directory(Some(&directory));
+                                        }
+                                    }
+                                    if ui
+                                        .button(language::text(
+                                            language,
+                                            "ccleaner_data_directory_reset",
+                                        ))
+                                        .clicked()
+                                    {
+                                        self.change_ccleaner_data_directory(None);
+                                    }
+                                });
+                                if ui
+                                    .add_enabled(
+                                        !ccleaner_busy,
+                                        egui::Button::new(language::text(
+                                            language,
+                                            "legacy_config_migration_open",
+                                        )),
+                                    )
+                                    .clicked()
+                                {
+                                    self.legacy_ccleaner_config_migration_panel.open(language);
+                                }
+                            });
+                    });
+                }
+            });
+        if let Some(error) = self.preferences_error.as_deref() {
+            ui.colored_label(
+                app_material::warning(),
+                language::text(language, "preferences_unavailable"),
+            )
+            .on_hover_text(error);
+        }
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        if let Some(error) = self.application_tray_error.as_deref() {
+            ui.colored_label(
+                app_material::warning(),
+                language::text(language, "preferences_unavailable"),
+            )
+            .on_hover_text(error);
+        }
+    }
 }
 
 impl eframe::App for UnifiedApp {
@@ -8999,235 +9228,21 @@ impl eframe::App for UnifiedApp {
                         "material_workspace",
                     ));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        #[cfg(windows)]
+                        let preferences_language = self.preferences.language;
+                        if ui
+                            .button(language::text(preferences_language, "preferences_nav"))
+                            .clicked()
                         {
-                            let language = self.preferences.language;
-                            let current_directory =
-                                app_platform_windows::current_ccleaner_data_directory()
-                                    .map_err(|error| error.to_string());
-                            if current_directory.is_err() {
-                                if !self.ccleaner_config_directory_read_failed {
-                                    self.record_session_error(
-                                        "Read Cleaner Plus data directory",
-                                        "The selected Cleaner Plus data directory could not be read.",
-                                        3,
-                                    );
-                                    self.ccleaner_config_directory_read_failed = true;
-                                }
-                            } else {
-                                self.ccleaner_config_directory_read_failed = false;
-                            }
-                            let ccleaner_busy = self.ccleaner_rule_store_panel.is_busy()
-                                || self.ccleaner_rule_execution_panel.is_busy()
-                                || self.ccleaner_rule_estimate_panel.is_busy()
-                                || self
-                                    .legacy_ccleaner_config_migration_panel
-                                    .blocks_directory_change();
-                            egui::ComboBox::from_id_salt("ccleaner_data_directory")
-                                .selected_text(language::text(language, "ccleaner_data_directory"))
-                                .show_ui(ui, |ui| {
-                                    match current_directory.as_ref() {
-                                        Ok(path) => {
-                                            ui.label(path.to_string_lossy().into_owned());
-                                        }
-                                        Err(error) => {
-                                            ui.colored_label(
-                                                app_material::error(),
-                                                error.as_str(),
-                                            );
-                                        }
-                                    }
-                                    if let Some(error) =
-                                        self.ccleaner_config_directory_error.as_deref()
-                                    {
-                                        ui.colored_label(app_material::error(), error);
-                                    }
-                                    if self.ccleaner_config_directory_changed {
-                                        ui.colored_label(
-                                            app_material::success(),
-                                            language::text(
-                                                language,
-                                                "ccleaner_data_directory_changed",
-                                            ),
-                                        );
-                                    }
-                                    ui.add_enabled_ui(!ccleaner_busy, |ui| {
-                                        if ui
-                                            .button(language::text(
-                                                language,
-                                                "ccleaner_data_directory_choose",
-                                            ))
-                                            .clicked()
-                                        {
-                                            if let Some(directory) =
-                                                rfd::FileDialog::new().pick_folder()
-                                            {
-                                                self.change_ccleaner_data_directory(Some(
-                                                    &directory,
-                                                ));
-                                            }
-                                        }
-                                        if ui
-                                            .button(language::text(
-                                                language,
-                                                "ccleaner_data_directory_reset",
-                                            ))
-                                            .clicked()
-                                        {
-                                            self.change_ccleaner_data_directory(None);
-                                        }
-                                    });
-                                    if ui
-                                        .add_enabled(
-                                            !ccleaner_busy,
-                                            egui::Button::new(language::text(
-                                                language,
-                                                "legacy_config_migration_open",
-                                            )),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.legacy_ccleaner_config_migration_panel
-                                            .open(language);
-                                    }
-                                });
-                        }
-                        egui::ComboBox::from_id_salt("ui_language")
-                            .selected_text(self.preferences.language.native_label())
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::System,
-                                    language::Language::System.native_label(),
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::SimplifiedChinese,
-                                    "简体中文",
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::TraditionalChinese,
-                                    "繁體中文",
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::English,
-                                    "English",
-                                );
-                            });
-                        ui.label(language::text(self.preferences.language, "language"));
-                        ui.checkbox(
-                            &mut self.preferences.download_notifications_enabled,
-                            language::text(self.preferences.language, "download_notifications"),
-                        )
-                        .on_hover_text(language::text(
-                            self.preferences.language,
-                            "download_notifications_description",
-                        ));
-                        egui::ComboBox::from_id_salt("ui_theme")
-                            .selected_text(theme_preference_label(
-                                self.preferences.language,
-                                self.preferences.theme,
-                            ))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut self.preferences.theme,
-                                    theme_choice::ThemeChoice::System,
-                                    language::text(self.preferences.language, "theme_system"),
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.theme,
-                                    theme_choice::ThemeChoice::Light,
-                                    language::text(self.preferences.language, "theme_light"),
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.theme,
-                                    theme_choice::ThemeChoice::Dark,
-                                    language::text(self.preferences.language, "theme_dark"),
-                                );
-                            });
-                        ui.label(language::text(self.preferences.language, "theme"));
-                        #[cfg(windows)]
-                        {
-                            let rule_settings_language = self.preferences.language;
-                            egui::ComboBox::from_id_salt("ccleaner_rule_settings")
-                                .selected_text(language::text(
-                                    rule_settings_language,
-                                    "rule_manager_settings",
-                                ))
-                                .show_ui(ui, |ui| {
-                                    ui.checkbox(
-                                        &mut self.preferences.ccleaner_auto_save,
-                                        language::text(
-                                            rule_settings_language,
-                                            "rule_manager_auto_save",
-                                        ),
-                                    )
-                                    .on_hover_text(language::text(
-                                        rule_settings_language,
-                                        "rule_manager_auto_save_description",
-                                    ));
-                                });
+                            self.page = Page::Preferences;
                         }
                         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-                        {
-                            let tray_language = self.preferences.language;
-                            egui::ComboBox::from_id_salt("application_tray_settings")
-                                .selected_text(language::text(
-                                    tray_language,
-                                    "application_tray_settings",
-                                ))
-                                .show_ui(ui, |ui| {
-                                    ui.checkbox(
-                                        &mut self.preferences.application_tray_enabled,
-                                        language::text(
-                                            tray_language,
-                                            "application_tray_enabled",
-                                        ),
-                                    )
-                                    .on_hover_text(language::text(
-                                        tray_language,
-                                        "application_tray_enabled_description",
-                                    ));
-                                    ui.add_enabled_ui(
-                                        self.preferences.application_tray_enabled,
-                                        |ui| {
-                                            ui.checkbox(
-                                                &mut self
-                                                    .preferences
-                                                    .application_tray_start_hidden,
-                                                language::text(
-                                                    tray_language,
-                                                    "application_tray_start_hidden",
-                                                ),
-                                            )
-                                            .on_hover_text(language::text(
-                                                tray_language,
-                                                "application_tray_start_hidden_description",
-                                            ));
-                                        },
-                                    );
-                                });
-                        }
-                        if let Some(error) = self.preferences_error.as_deref() {
+                        let tray_error = self.application_tray_error.as_deref();
+                        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+                        let tray_error: Option<&str> = None;
+                        if let Some(error) = self.preferences_error.as_deref().or(tray_error) {
                             ui.colored_label(
                                 app_material::warning(),
-                                language::text(
-                                    self.preferences.language,
-                                    "preferences_unavailable",
-                                ),
-                            )
-                            .on_hover_text(error);
-                        }
-                        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-                        if let Some(error) = self.application_tray_error.as_deref() {
-                            ui.colored_label(
-                                app_material::warning(),
-                                language::text(
-                                    self.preferences.language,
-                                    "preferences_unavailable",
-                                ),
+                                language::text(preferences_language, "preferences_unavailable"),
                             )
                             .on_hover_text(error);
                         }
@@ -9247,30 +9262,6 @@ impl eframe::App for UnifiedApp {
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if !self.preferences.application_tray_enabled {
             self.preferences.application_tray_start_hidden = false;
-        }
-        if self.preferences != previous_preferences {
-            if self.preferences.theme != previous_preferences.theme {
-                app_material::apply_theme_preference(context, self.preferences.theme.into());
-                self.theme = theme_mode(context.theme());
-            }
-            #[cfg(windows)]
-            let rule_save_error =
-                if self.preferences.ccleaner_auto_save != previous_preferences.ccleaner_auto_save {
-                    self.ccleaner_rule_manager_panel
-                        .set_auto_save_enabled(self.preferences.ccleaner_auto_save)
-                        .err()
-                } else {
-                    None
-                };
-            let preferences_save_error = self.preferences.save().err();
-            if let Some(error) = preferences_save_error.as_deref() {
-                self.record_preferences_save_error(error);
-            }
-            self.preferences_error = preferences_save_error;
-            #[cfg(windows)]
-            if self.preferences_error.is_none() {
-                self.preferences_error = rule_save_error;
-            }
         }
         egui::SidePanel::left("navigation")
             .exact_width(205.0)
@@ -9641,6 +9632,14 @@ impl eframe::App for UnifiedApp {
                         ui,
                         &mut self.page,
                         self.preferences.language,
+                        Page::Preferences,
+                        "Preferences",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
                         Page::About,
                         "About",
                         colors.primary,
@@ -9663,6 +9662,7 @@ impl eframe::App for UnifiedApp {
             )
             .show(context, |ui| match self.page {
                 Page::Overview => self.show_overview(ui),
+                Page::Preferences => self.show_preferences(ui),
                 Page::About => {
                     about_panel::show(ui, self.theme, self.preferences.language);
                     if let Some(error) = self.osxutility_update_panel.show(
@@ -9977,6 +9977,30 @@ impl eframe::App for UnifiedApp {
                     });
                 }
             });
+        if self.preferences != previous_preferences {
+            if self.preferences.theme != previous_preferences.theme {
+                app_material::apply_theme_preference(context, self.preferences.theme.into());
+                self.theme = theme_mode(context.theme());
+            }
+            #[cfg(windows)]
+            let rule_save_error =
+                if self.preferences.ccleaner_auto_save != previous_preferences.ccleaner_auto_save {
+                    self.ccleaner_rule_manager_panel
+                        .set_auto_save_enabled(self.preferences.ccleaner_auto_save)
+                        .err()
+                } else {
+                    None
+                };
+            let preferences_save_error = self.preferences.save().err();
+            if let Some(error) = preferences_save_error.as_deref() {
+                self.record_preferences_save_error(error);
+            }
+            self.preferences_error = preferences_save_error;
+            #[cfg(windows)]
+            if self.preferences_error.is_none() {
+                self.preferences_error = rule_save_error;
+            }
+        }
         self.show_port_confirmation(context);
         self.show_mas_confirmation(context);
         self.show_port_install_queue_confirmation(context);

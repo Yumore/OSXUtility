@@ -5,6 +5,12 @@ use crate::tray_event_dispatcher;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
+/// Gap between top-level metric groups in the menu bar title. Two plain ASCII
+/// spaces keep groups distinguishable without the loose gaps produced by the
+/// previous three-space separator; ASCII avoids font fallback differences in
+/// NSStatusItem titles.
+const METRIC_SEPARATOR: &str = "  ";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MenuBarAction {
     OpenApplication,
@@ -98,7 +104,7 @@ impl MenuBarTray {
         menu.append_items(&items)
             .map_err(|error| format!("Could not create the menu bar menu: {error}"))?;
 
-        let initial_title = "CPU --   RAM --   SSD --   ↑-- ↓--".to_owned();
+        let initial_title = initial_menu_bar_title();
         let icon = TrayIconBuilder::new()
             .with_title(&initial_title)
             .with_tooltip("OSXUtility system monitor")
@@ -295,6 +301,10 @@ impl MenuBarTray {
     }
 }
 
+fn initial_menu_bar_title() -> String {
+    ["CPU --", "RAM --", "SSD --", "↑-- ↓--"].join(METRIC_SEPARATOR)
+}
+
 fn pending_menu_bar_title(settings: &MenuBarSettings) -> String {
     let mut metrics = Vec::new();
     if settings.metrics.contains("cpu") {
@@ -318,7 +328,7 @@ fn pending_menu_bar_title(settings: &MenuBarSettings) -> String {
     if settings.metrics.contains("fan") {
         metrics.push("FAN --".to_owned());
     }
-    metrics.join("   ")
+    metrics.join(METRIC_SEPARATOR)
 }
 
 fn menu_bar_title(snapshot: &Snapshot, settings: &MenuBarSettings) -> String {
@@ -363,7 +373,7 @@ fn menu_bar_title(snapshot: &Snapshot, settings: &MenuBarSettings) -> String {
     if settings.metrics.contains("fan") {
         metrics.push(format!("FAN {}", revolutions(snapshot.fan_speed_rpm)));
     }
-    metrics.join("   ")
+    metrics.join(METRIC_SEPARATOR)
 }
 
 fn memory_summary(snapshot: &Snapshot, language: Language) -> String {
@@ -500,5 +510,29 @@ fn rate_text(bytes_per_second: Option<f64>) -> String {
         format!("{:.1}M", kilobytes / 1_024.0)
     } else {
         format!("{:.0}K", kilobytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_bar_titles_use_a_compact_group_separator() {
+        let settings = MenuBarSettings::default();
+        let pending = pending_menu_bar_title(&settings);
+
+        assert_eq!(pending, "CPU --  RAM --  SSD --  ↑-- ↓--");
+        assert_eq!(initial_menu_bar_title(), pending);
+        assert!(!pending.contains("   "));
+        assert_eq!(METRIC_SEPARATOR, "  ");
+    }
+
+    #[test]
+    fn single_metric_group_has_no_separator() {
+        let mut settings = MenuBarSettings::default();
+        settings.metrics.clear();
+        settings.metrics.insert("cpu".to_owned());
+        assert_eq!(pending_menu_bar_title(&settings), "CPU --");
     }
 }
