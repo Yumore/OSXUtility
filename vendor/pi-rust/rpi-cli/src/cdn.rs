@@ -1,21 +1,42 @@
 use crate::prebuilt_extensions::{body_limited, check_hash};
 use percent_encoding::percent_decode_str;
 use reqwest::Url;
+use std::path::Path;
 
 const CDN_ENV: &str = "RPI_CDN_BASE_URL";
 const CLI_REPOSITORY: &str = "https://github.com/bigfish1913/pi-rust";
-const PACKAGE_REPOSITORY: &str = "https://github.com/pi-rust/rpi-package";
+const EXTENSION_REPOSITORY: &str = "https://github.com/pi-rust/rpi-extension";
+/// Extension releases published before the catalog moved to
+/// `pi-rust/rpi-extension` still carry the old `repository` metadata, and their
+/// archives are already mirrored under the old CDN prefix. Both entries share
+/// the same handling; only the path prefixes differ. Keep this pair in sync with
+/// `prebuilt_extensions::MOVED_REPOSITORIES`.
+const LEGACY_EXTENSION_REPOSITORY: &str = "https://github.com/pi-rust/rpi-package";
 
 /// Resolve and validate the optional CDN base. The CDN is only a transport;
 /// manifests and all release identity fields still come from GitHub.
 ///
-/// Precedence is explicit CLI (`--cdn`), environment (`RPI_CDN_BASE_URL`), then
-/// global `settings.json` (`cdnBaseUrl`). Settings are a convenience default;
-/// they never override an explicit invocation or environment configuration.
+/// Precedence is explicit CLI (`--cdn`), environment (`RPI_CDN_BASE_URL`),
+/// project `.rpi/settings.json` (`cdnBaseUrl`), then global `settings.json`
+/// (`cdnBaseUrl`). Settings are convenience defaults; they never override an
+/// explicit invocation or environment configuration.
 pub(crate) fn resolve_base(cli_value: Option<&str>) -> Result<Option<Url>, String> {
-    let configured_setting = crate::settings::load_settings()
+    let cwd = std::env::current_dir().ok();
+    resolve_base_in(cli_value, cwd.as_deref())
+}
+
+fn resolve_base_in(cli_value: Option<&str>, cwd: Option<&Path>) -> Result<Option<Url>, String> {
+    let global_setting = crate::settings::load_settings()
         .ok()
         .and_then(|settings| settings.cdn_base_url);
+    let project_setting = cwd
+        .and_then(|path| {
+            crate::settings::load_active_project_settings(path)
+                .ok()
+                .flatten()
+        })
+        .and_then(|(_, settings)| settings.cdn_base_url);
+    let configured_setting = project_setting.or(global_setting);
     let value = cli_value
         .map(str::to_owned)
         .or_else(|| std::env::var(CDN_ENV).ok())
@@ -67,10 +88,17 @@ pub(crate) fn resolve_base(cli_value: Option<&str>) -> Result<Option<Url>, Strin
     Ok(Some(url))
 }
 
-fn repository_prefix(repository: &str) -> Option<&'static str> {
+/// CDN path prefixes to try for an official repository, in order.
+///
+/// A moved repository may have its archives mirrored under either prefix: the
+/// objects published before the move live under the previous name, and new
+/// releases can be mirrored under the new one. Both are attempted so a CDN
+/// mirror that has not caught up yet is a cache miss, not an install failure.
+fn repository_prefixes(repository: &str) -> Option<&'static [&'static str]> {
     match repository {
-        CLI_REPOSITORY => Some("rpi"),
-        PACKAGE_REPOSITORY => Some("rpi-package"),
+        CLI_REPOSITORY => Some(&["rpi"]),
+        EXTENSION_REPOSITORY => Some(&["rpi-extension", "rpi-package"]),
+        LEGACY_EXTENSION_REPOSITORY => Some(&["rpi-package", "rpi-extension"]),
         _ => None,
     }
 }
@@ -103,34 +131,46 @@ fn safe_archive_filename(value: &str) -> Result<String, String> {
     safe_path_segment(filename, "archive filename")
 }
 
-/// Construct the CDN URL only for the two official repositories and only from
-/// the already validated GitHub release tag and archive URL filename.
-pub(crate) fn archive_url(
+/// Construct the CDN candidate URLs for an official repository and only from
+/// the already validated GitHub release tag and archive URL filename. An empty
+/// list means the repository is not mirrored through this CDN.
+pub(crate) fn archive_urls(
     base: &Url,
     repository: &str,
     tag: &str,
     github_archive_url: &str,
-) -> Result<Option<Url>, String> {
-    let Some(prefix) = repository_prefix(repository) else {
-        return Ok(None);
+) -> Result<Vec<Url>, String> {
+    let Some(prefixes) = repository_prefixes(repository) else {
+        return Ok(Vec::new());
     };
     let tag = safe_path_segment(tag, "release tag")?;
     let filename = safe_archive_filename(github_archive_url)?;
-    let mut url = base.clone();
-    {
-        let mut path = url
-            .path_segments_mut()
-            .map_err(|_| "invalid CDN base URL")?;
-        let already_scoped = base
-            .path_segments()
-            .and_then(|segments| segments.filter(|segment| !segment.is_empty()).next_back())
-            == Some(prefix);
-        if !already_scoped {
-            path.push(prefix);
+    let scoped = base
+        .path_segments()
+        .and_then(|segments| segments.filter(|segment| !segment.is_empty()).next_back())
+        .and_then(|segment| prefixes.iter().find(|prefix| **prefix == segment))
+        .copied();
+    // A base that already ends in a CDN namespace stays inside that one; the
+    // other candidates would point outside it.
+    let candidates: Vec<&'static str> = match scoped {
+        Some(prefix) => vec![prefix],
+        None => prefixes.to_vec(),
+    };
+    let mut urls = Vec::with_capacity(candidates.len());
+    for prefix in candidates {
+        let mut url = base.clone();
+        {
+            let mut path = url
+                .path_segments_mut()
+                .map_err(|_| "invalid CDN base URL")?;
+            if scoped.is_none() {
+                path.push(prefix);
+            }
+            path.push("releases").push(&tag).push(&filename);
         }
-        path.push("releases").push(&tag).push(&filename);
+        urls.push(url);
     }
-    Ok(Some(url))
+    Ok(urls)
 }
 
 async fn download_one(
@@ -163,14 +203,14 @@ async fn download_one(
 /// release asset on any CDN transport, status, size, or hash failure.
 pub(crate) async fn download_with_fallback(
     client: &reqwest::Client,
-    cdn_url: Option<&Url>,
+    cdn_urls: &[Url],
     github_url: &str,
     limit: u64,
     expected_hash: &str,
     label: &str,
 ) -> Result<Vec<u8>, String> {
-    if let Some(cdn_url) = cdn_url {
-        if let Ok(bytes) = download_one(
+    for cdn_url in cdn_urls {
+        match download_one(
             client,
             cdn_url.as_str(),
             limit,
@@ -179,7 +219,10 @@ pub(crate) async fn download_with_fallback(
         )
         .await
         {
-            return Ok(bytes);
+            Ok(bytes) => return Ok(bytes),
+            Err(error) => {
+                eprintln!("warning: CDN archive failed ({error}); trying the next source")
+            }
         }
     }
     download_one(client, github_url, limit, expected_hash, label).await
@@ -195,33 +238,63 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(base.as_str(), "https://assets.example.test/mirror");
-        let url = archive_url(
+        let urls = archive_urls(
             &base,
             CLI_REPOSITORY,
             "v1.2.3",
             "https://github.com/bigfish1913/pi-rust/releases/download/v1.2.3/rpi.zip",
         )
-        .unwrap()
         .unwrap();
         assert_eq!(
-            url.as_str(),
-            "https://assets.example.test/mirror/rpi/releases/v1.2.3/rpi.zip"
+            urls.iter().map(Url::as_str).collect::<Vec<_>>(),
+            ["https://assets.example.test/mirror/rpi/releases/v1.2.3/rpi.zip"]
         );
         let scoped = resolve_base(Some("https://assets.example.test/rpi"))
             .unwrap()
             .unwrap();
-        let scoped_url = archive_url(
+        let scoped_urls = archive_urls(
             &scoped,
             CLI_REPOSITORY,
             "v1.2.3",
             "https://github.com/bigfish1913/pi-rust/releases/download/v1.2.3/rpi.zip",
         )
-        .unwrap()
         .unwrap();
         assert_eq!(
-            scoped_url.as_str(),
-            "https://assets.example.test/rpi/releases/v1.2.3/rpi.zip"
+            scoped_urls.iter().map(Url::as_str).collect::<Vec<_>>(),
+            ["https://assets.example.test/rpi/releases/v1.2.3/rpi.zip"]
         );
+    }
+
+    #[test]
+    fn project_settings_provide_the_cdn_default() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".rpi")).unwrap();
+        std::fs::write(
+            project.path().join(".rpi/settings.json"),
+            r#"{"cdnBaseUrl":"https://project.example.test/mirror"}"#,
+        )
+        .unwrap();
+
+        let base = resolve_base_in(None, Some(project.path()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(base.as_str(), "https://project.example.test/mirror");
+    }
+
+    #[test]
+    fn explicit_value_beats_project_settings() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".rpi")).unwrap();
+        std::fs::write(
+            project.path().join(".rpi/settings.json"),
+            r#"{"cdnBaseUrl":"https://project.example.test"}"#,
+        )
+        .unwrap();
+
+        let explicit = resolve_base_in(Some("https://explicit.example.test"), Some(project.path()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(explicit.as_str(), "https://explicit.example.test/");
     }
 
     #[tokio::test]
@@ -256,10 +329,16 @@ mod tests {
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let cdn = Url::parse(&format!("http://{address}/cdn")).unwrap();
         let github = format!("http://{address}/github");
-        let result =
-            download_with_fallback(&client, Some(&cdn), &github, good_len, &expected, "archive")
-                .await
-                .unwrap();
+        let result = download_with_fallback(
+            &client,
+            std::slice::from_ref(&cdn),
+            &github,
+            good_len,
+            &expected,
+            "archive",
+        )
+        .await
+        .unwrap();
         assert_eq!(result, good);
         server.join().unwrap();
     }
@@ -277,20 +356,56 @@ mod tests {
         let base = resolve_base(Some("https://assets.example.test"))
             .unwrap()
             .unwrap();
-        assert!(archive_url(
+        assert!(archive_urls(
             &base,
             CLI_REPOSITORY,
             "v1",
             "https://github.com/a/b/releases/download/v1/a%2Fb.zip"
         )
         .is_err());
-        assert!(archive_url(
+        assert!(archive_urls(
             &base,
             "https://github.com/other/repo",
             "v1",
             "https://github.com/other/repo/releases/download/v1/a.zip"
         )
         .unwrap()
-        .is_none());
+        .is_empty());
+    }
+
+    #[test]
+    fn tries_both_cdn_prefixes_across_a_repository_move() {
+        let base = resolve_base(Some("https://assets.example.test"))
+            .unwrap()
+            .unwrap();
+        let archive =
+            "https://github.com/pi-rust/rpi-extension/releases/download/rpi-todo-v1/rpi-todo.zip";
+        let current = archive_urls(&base, EXTENSION_REPOSITORY, "rpi-todo-v1", archive).unwrap();
+        assert_eq!(
+            current.iter().map(Url::as_str).collect::<Vec<_>>(),
+            [
+                "https://assets.example.test/rpi-extension/releases/rpi-todo-v1/rpi-todo.zip",
+                "https://assets.example.test/rpi-package/releases/rpi-todo-v1/rpi-todo.zip",
+            ]
+        );
+        let legacy =
+            archive_urls(&base, LEGACY_EXTENSION_REPOSITORY, "rpi-todo-v1", archive).unwrap();
+        assert_eq!(
+            legacy.iter().map(Url::as_str).collect::<Vec<_>>(),
+            [
+                "https://assets.example.test/rpi-package/releases/rpi-todo-v1/rpi-todo.zip",
+                "https://assets.example.test/rpi-extension/releases/rpi-todo-v1/rpi-todo.zip",
+            ]
+        );
+        // A base already scoped to one namespace stays inside it.
+        let scoped = resolve_base(Some("https://assets.example.test/rpi-package"))
+            .unwrap()
+            .unwrap();
+        let scoped_urls =
+            archive_urls(&scoped, EXTENSION_REPOSITORY, "rpi-todo-v1", archive).unwrap();
+        assert_eq!(
+            scoped_urls.iter().map(Url::as_str).collect::<Vec<_>>(),
+            ["https://assets.example.test/rpi-package/releases/rpi-todo-v1/rpi-todo.zip"]
+        );
     }
 }

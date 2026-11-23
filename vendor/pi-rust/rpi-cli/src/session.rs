@@ -393,6 +393,7 @@ pub struct PreparedExtensions {
     ext_status_mailbox: rpi_extensions::ExtensionStatusMailbox,
     editor_text_mailbox: rpi_extensions::EditorTextMailbox,
     action_bridge: Arc<rpi_extensions::ActionBridge>,
+    prepared_restore: Option<rpi_harness::session::jsonl::PreparedJsonlRestore>,
 }
 
 /// Validate native durable resource ownership BEFORE loading any executable code.
@@ -410,9 +411,31 @@ pub(crate) fn preflight_extension_startup(
     ),
     BuildError,
 > {
+    let (resources, (selection, _)) =
+        preflight_extension_startup_with_restore(args, cwd, trusted, false)?;
+    Ok((resources, selection))
+}
+
+fn preflight_extension_startup_with_restore(
+    args: &Args,
+    cwd: &Path,
+    trusted: bool,
+    prepare_restore: bool,
+) -> Result<
+    (
+        Option<crate::resource_selection::ResolvedSelection>,
+        (
+            SessionSelection,
+            Option<rpi_harness::session::jsonl::PreparedJsonlRestore>,
+        ),
+    ),
+    BuildError,
+> {
+    let resource_selection_load = StartupSpan::start(Phase::ResourceSelectionLoad);
     let mut resources = crate::resource_selection::ResolvedSelection::load(args, cwd, trusted)
         .map_err(BuildError::HarnessCreate)?;
     let selection = select_session(args, cwd);
+    resource_selection_load.finish();
     let pinned = std::thread::scope(|scope| {
         scope
             .spawn(|| {
@@ -422,13 +445,16 @@ pub(crate) fn preflight_extension_startup(
                     .map_err(|e| BuildError::SessionOpen(e.to_string()))?
                     .block_on(async {
                         if let Some(selected) = &mut resources {
+                            let skill_validate = StartupSpan::start(Phase::SkillValidate);
                             let env: Arc<dyn rpi_tools::ExecutionEnv> =
                                 Arc::new(OsExecutionEnv::with_cwd(cwd.to_path_buf()));
                             selected
                                 .validate_skills(&env)
                                 .await
                                 .map_err(BuildError::HarnessCreate)?;
+                            skill_validate.finish();
                         }
+                        let restore_target = StartupSpan::start(Phase::RestoreTarget);
                         let cwd_str = cwd.to_string_lossy();
                         let target = match &selection {
                             SessionSelection::Fork { source, dir } => {
@@ -439,11 +465,12 @@ pub(crate) fn preflight_extension_startup(
                             }
                             _ => resolve_restore_target(&selection, &cwd_str).await?,
                         };
+                        restore_target.finish();
                         let Some(meta) = target else {
                             if resources.as_ref().is_some_and(|r| r.transition.is_some()) {
                                 return Err(BuildError::SessionOpen("resource transition requires an existing native session".into()));
                             }
-                            return Ok(selection.clone());
+                            return Ok((selection.clone(), None));
                         };
                         if resources.as_ref().is_some_and(|r| r.transition.is_some()) && matches!(selection, SessionSelection::Fork { .. }) {
                             return Err(BuildError::SessionOpen("resource transition cannot fork".into()));
@@ -458,25 +485,64 @@ pub(crate) fn preflight_extension_startup(
                             clock: Arc::new(SystemClock),
                             ids: Arc::new(DefaultIdGenerator::new()),
                         });
-                        let facts = if resources.as_ref().is_some_and(|r| r.transition.is_some()) {
-                            rpi_harness::session::jsonl::JsonlSessionStorage::read_resource_transition_facts(
-                                Arc::new(OsExecutionEnv::with_cwd(cwd.to_path_buf())), &meta.path,
-                                Arc::new(SystemClock), Arc::new(DefaultIdGenerator::new()),
-                            ).await
-                        } else { repo.read_facts_by_jsonl_metadata(&meta).await }
-                            .map_err(|e| BuildError::SessionOpen(e.to_string()))?;
+                        let transition = resources.as_ref().is_some_and(|r| r.transition.is_some());
+                        let fork = matches!(selection, SessionSelection::Fork { .. });
+                        let (facts, prepared) = if transition {
+                            (
+                                rpi_harness::session::jsonl::JsonlSessionStorage::read_resource_transition_facts(
+                                    Arc::new(OsExecutionEnv::with_cwd(cwd.to_path_buf())), &meta.path,
+                                    Arc::new(SystemClock), Arc::new(DefaultIdGenerator::new()),
+                                )
+                                .await
+                                .map_err(|e| BuildError::SessionOpen(e.to_string()))?,
+                                None,
+                            )
+                        } else if fork {
+                            (
+                                repo.read_facts_by_jsonl_metadata(&meta)
+                                    .await
+                                    .map_err(|e| BuildError::SessionOpen(e.to_string()))?,
+                                None,
+                            )
+                        } else if prepare_restore {
+                            let prepared_replay = StartupSpan::start(Phase::PreparedReplay);
+                            let prepared = repo
+                                .prepare_restore_by_jsonl_metadata(&meta)
+                                .await
+                                .map_err(|e| BuildError::SessionOpen(e.to_string()))?;
+                            prepared_replay.finish();
+                            let prepared_facts = StartupSpan::start(Phase::PreparedFacts);
+                            let facts = prepared
+                                .facts()
+                                .await
+                                .map_err(|e| BuildError::SessionOpen(e.to_string()))?;
+                            prepared_facts.finish();
+                            (facts, Some(prepared))
+                        } else {
+                            (
+                                repo.read_facts_by_jsonl_metadata(&meta)
+                                    .await
+                                    .map_err(|e| BuildError::SessionOpen(e.to_string()))?,
+                                None,
+                            )
+                        };
+                        let binding_validate = StartupSpan::start(Phase::BindingValidate);
                         crate::resource_selection::validate_session_binding(
                             &facts.values,
                             resources.as_ref(),
                         )
                         .map_err(BuildError::SessionOpen)?;
-                        Ok(match selection {
-                            SessionSelection::Fork { .. } => SessionSelection::Fork {
-                                source: meta.path,
-                                dir,
+                        binding_validate.finish();
+                        Ok((
+                            match selection {
+                                SessionSelection::Fork { .. } => SessionSelection::Fork {
+                                    source: meta.path,
+                                    dir,
+                                },
+                                _ => SessionSelection::ByExactId { id: meta.id, dir },
                             },
-                            _ => SessionSelection::ByExactId { id: meta.id, dir },
-                        })
+                            prepared,
+                        ))
                     })
             })
             .join()
@@ -493,8 +559,7 @@ pub fn prepare_extensions(
     prepare_extensions_with_diagnostics(args, cwd, project_trusted, Arc::new(NullDiagnostics))
 }
 
-/// Prepare extensions through the guarded high-level loader while allowing the
-/// host to collect plugin load and registration diagnostics.
+/// Prepare extensions while allowing the host to collect plugin diagnostics.
 pub fn prepare_extensions_with_diagnostics(
     args: &Args,
     cwd: &Path,
@@ -504,8 +569,10 @@ pub fn prepare_extensions_with_diagnostics(
     crate::native_durable::experimental_epoch::policy(args).map_err(BuildError::HarnessCreate)?;
     let resource_leases =
         crate::resource_management::host_leases(cwd).map_err(BuildError::HarnessCreate)?;
-    let (resource_selection, session_selection) =
-        preflight_extension_startup(args, cwd, project_trusted)?;
+    let preflight_prepare = StartupSpan::start(Phase::PreflightPrepare);
+    let (resource_selection, (session_selection, prepared_restore)) =
+        preflight_extension_startup_with_restore(args, cwd, project_trusted, true)?;
+    preflight_prepare.finish();
     // Transition hosts own the writer before any DLL registration. The strict
     // loader cannot repair history/progress or migrate metadata on rejection.
     let transition_session = if resource_selection
@@ -615,6 +682,7 @@ pub fn prepare_extensions_with_diagnostics(
         editor_text_mailbox.clone(),
     );
 
+    let extension_register = StartupSpan::start(Phase::ExtensionRegister);
     let extension_session = if let Some(selected) = &resource_selection {
         let session = rpi_extensions::load_session_mixed_guarded(
             &[],
@@ -652,6 +720,7 @@ pub fn prepare_extensions_with_diagnostics(
         report_deferred_renderers(&extension_session);
     }
     validate_durable_extensions(&extension_session).map_err(BuildError::HarnessCreate)?;
+    extension_register.finish();
     // Publish the extension registry so `ListCommands` can enumerate slash
     // commands. Done here rather than at host construction because the registry
     // only exists after extensions load; `/reload` republishes the new snapshot
@@ -673,6 +742,7 @@ pub fn prepare_extensions_with_diagnostics(
         editor_text_mailbox,
         action_bridge,
         extension_session,
+        prepared_restore,
     })
 }
 
@@ -748,7 +818,9 @@ pub async fn build_prepared(
         editor_text_mailbox,
         action_bridge,
         extension_session,
+        prepared_restore,
     } = prepared;
+    let build_tools = StartupSpan::start(Phase::BuildTools);
     let catalog = crate::provider::authenticated_catalog(resolved);
     action_host.set_catalog(catalog.clone());
 
@@ -794,13 +866,26 @@ pub async fn build_prepared(
     // can change while extensions load, and an adopted session cwd would point
     // at another project's tree. Both the cwd peek and this build must read the
     // same root, so the caller pins it into `args` before either runs.
+    build_tools.finish();
+    let writer_restore = StartupSpan::start(Phase::WriterRestore);
     let session = match transition_session {
         Some(session) => session,
-        None => build_session(&selection, &cwd_str, resource_selection.as_ref()).await?,
+        None => {
+            build_session(
+                &selection,
+                &cwd_str,
+                resource_selection.as_ref(),
+                prepared_restore,
+            )
+            .await?
+        }
     };
+    writer_restore.finish();
+    let session_bind = StartupSpan::start(Phase::SessionBind);
     crate::resource_selection::bind_session(&session, resource_selection.as_ref())
         .await
         .map_err(BuildError::SessionOpen)?;
+    session_bind.finish();
     // Plugin tools now know which session they serve: `todo` and friends key
     // their per-session state off it. A session without an id (ephemeral) leaves
     // the field unset and a plugin is expected to fall back to project scope.
@@ -835,6 +920,7 @@ pub async fn build_prepared(
     // direction as skills/prompts precedence.
     // Whether this model sees its own prior reasoning again decides how the
     // working-state rule is worded (see `default_system_prompt`).
+    let prompt_resources = StartupSpan::start(Phase::PromptResources);
     let prior_reasoning_replayed = rpi_ai::model::prior_reasoning_is_replayed(&resolved.model);
     let prompt_tools = active.clone();
     let prompt_metadata = extension_tool_prompt_metadata(&extension_session);
@@ -1115,6 +1201,7 @@ pub async fn build_prepared(
         eprintln!("=== end --debug-system-prompt ===");
     }
 
+    prompt_resources.finish();
     // ---- Options ----
     // Install a BroadcastEmitter so the caller (the interactive TUI) can drain
     // AgentEvents live as a run unfolds. The corresponding broadcast::Receiver
@@ -1182,6 +1269,63 @@ pub async fn build_prepared(
             )
         });
 
+    // Host-integrated approval gate: composes AFTER the extension hook (an
+    // extension veto wins; the host gate only sees calls that would run).
+    //
+    // Field contract (harness `prepare_tool_call`): a returned
+    // `BeforeToolCallResult` may carry `block`/`terminate`/`args`, and a
+    // non-blocking result's `args` REPLACES the validated args for the call.
+    // So the composite must (a) keep an extension's non-blocking rewrite and
+    // `terminate` bit, and (b) run the approval gate against the *rewritten*
+    // args — not the originals (review follow-up).
+    let approval_binding = Arc::clone(&durable_binding);
+    let before_tool_call: Option<rpi_agent::hooks::BeforeToolCall> = match before_tool_call {
+        Some(extension_hook) => Some(Arc::new(
+            move |context: rpi_agent::types::BeforeToolCallContext<'_>,
+                  signal: tokio_util::sync::CancellationToken| {
+                let extension_hook = Arc::clone(&extension_hook);
+                let binding = Arc::clone(&approval_binding);
+                let tool = context.tool_call.name.clone();
+                let original_args = context.args.clone();
+                // Call synchronously: the extension hook copies what it needs
+                // and returns a 'static future, so the borrowed context never
+                // enters our boxed future.
+                let first = extension_hook(context, signal.clone());
+                Box::pin(async move {
+                    let extension_result = first.await;
+                    if let Some(result) = extension_result.as_ref() {
+                        if result.block {
+                            return Some(result.clone());
+                        }
+                    }
+                    let rewritten = extension_result
+                        .as_ref()
+                        .and_then(|result| result.args.clone())
+                        .unwrap_or(original_args);
+                    match crate::approval_gate::evaluate(&binding, &tool, &rewritten, &signal).await
+                    {
+                        Some(blocked) => {
+                            // Keep the extension's own terminate intent when the
+                            // host gate denies (both are "stop here" signals).
+                            let terminate = extension_result
+                                .as_ref()
+                                .map(|result| result.terminate)
+                                .unwrap_or(false);
+                            Some(rpi_agent::types::BeforeToolCallResult {
+                                terminate,
+                                ..blocked
+                            })
+                        }
+                        // Allowed: hand the extension's own result back so the
+                        // harness applies its args rewrite / terminate bit.
+                        None => extension_result,
+                    }
+                })
+            },
+        )),
+        None => Some(crate::approval_gate::hook(approval_binding)),
+    };
+
     let options = AgentHarnessOptions {
         model: resolved.model.clone(),
         thinking_level: resolved.thinking_level,
@@ -1245,11 +1389,17 @@ pub async fn build_prepared(
         agent_emitter: Some(emitter),
         // B3b loop hooks. `before_tool_call` dispatches the pi `on("tool_call")`
         // extension event and honors a veto (a permission gate can block a tool
-        // before it runs). Extension after-tool/context adapters remain unwired.
-        // Native durable observes the committed service per model request, using
-        // the same weak binding as its tool, even when model tools are filtered.
+        // before it runs). `after_tool_call` runs the plugin `tool_result`
+        // transforms (pi's `on("tool_result")`) over every finished result,
+        // error results included; it reads the session per call, so a plugin
+        // that a `/reload` adds is covered. Extension context adapters remain
+        // unwired. Native durable observes the committed service per model
+        // request, using the same weak binding as its tool, even when model
+        // tools are filtered.
         before_tool_call,
-        after_tool_call: None,
+        after_tool_call: Some(extension_tool_result_hook(Arc::clone(
+            &extension_session_cell,
+        ))),
         transform_context: args
             .native_durable
             .then(|| crate::native_durable::context_hook(Arc::clone(&durable_binding))),
@@ -1263,13 +1413,16 @@ pub async fn build_prepared(
             .map(|h| Arc::new(h) as Arc<dyn rpi_ai::ProviderHooks>),
     };
 
+    let harness_create = StartupSpan::start(Phase::HarnessCreate);
     let harness = match experimental_policy {
         Some(policy) => AgentHarness::create_experimental(options, policy).await,
         None => AgentHarness::create(options).await,
     }
     .map_err(|e| BuildError::HarnessCreate(e.to_string()))?;
+    harness_create.finish();
 
     if args.native_durable {
+        let durable_validate = StartupSpan::start(Phase::DurableValidate);
         // Validate legacy/corrupt branch state before sealing resources or ready.
         rpi_harness::durable::DurableService::bind(
             &harness,
@@ -1279,9 +1432,15 @@ pub async fn build_prepared(
         .snapshot()
         .await
         .map_err(|e| BuildError::HarnessCreate(e.to_string()))?;
-        // Populate the weak tool binding before resource selection is published.
-        let _ = durable_binding.set(harness.downgrade());
+        durable_validate.finish();
     }
+    // Populate the weak tool binding before resource selection is published.
+    // Unconditional: host-integrated tools (approval gate session id,
+    // message_agent caller resolution) need the owning harness even when the
+    // native DurableService path is off — host embeddings never set
+    // `native_durable`, so an `if args.native_durable`-scoped set left the
+    // binding permanently empty for them.
+    let _ = durable_binding.set(harness.downgrade());
 
     // Retain read leases even for resource-only/--no-extensions hosts.
     let harness_leases = resource_leases.clone();
@@ -1291,6 +1450,7 @@ pub async fn build_prepared(
             let _ = &harness_leases;
         });
     install_extension_settlement_bridge(harness.events(), extension_session_cell.clone());
+    let resource_seal = StartupSpan::start(Phase::ResourceSeal);
     if let Some(selected) = &resource_selection {
         harness
             .seal_resources(active)
@@ -1358,6 +1518,7 @@ pub async fn build_prepared(
             .await
             .map_err(BuildError::SessionOpen)?;
     }
+    resource_seal.finish();
     // Publish only after exact resources have been sealed and validated.
     crate::extensions_actions::HarnessActionHost::set_harness(
         &harness_cell,
@@ -1373,6 +1534,7 @@ pub async fn build_prepared(
     // read-only: nothing is mutated here, so a failed sweep cannot corrupt the
     // log. A clean session (the common case) reports no findings.
     {
+        let recovery_sweep = StartupSpan::start(Phase::RecoverySweep);
         let runtime = rpi_harness::runtime::SessionRuntime::new(harness.session().clone());
         match rpi_harness::runtime::recover_all_lanes(&runtime).await {
             Ok(reports) => {
@@ -1406,6 +1568,7 @@ pub async fn build_prepared(
                 }
             }
         }
+        recovery_sweep.finish();
     }
 
     // ---- B5d: assemble the ReloadContext the TUI holds ----
@@ -1482,7 +1645,7 @@ fn extension_tool_call_hook(
         Box::pin(async move {
             let reason = match session {
                 Ok(session) => {
-                    rpi_extensions::dispatch_tool_call_event(
+                    let vetoed = rpi_extensions::dispatch_tool_call_event(
                         &session,
                         &tool_call_id,
                         &tool_name,
@@ -1490,7 +1653,20 @@ fn extension_tool_call_hook(
                         &signal,
                         &ui_dialog,
                     )
-                    .await
+                    .await;
+                    match vetoed {
+                        Some(reason) => Some(
+                            veto_reason_via_transforms(
+                                &session,
+                                &tool_call_id,
+                                &tool_name,
+                                &params,
+                                reason,
+                            )
+                            .await,
+                        ),
+                        None => None,
+                    }
                 }
                 Err(_) => Some("extension approval session is unavailable".to_string()),
             };
@@ -1502,6 +1678,140 @@ fn extension_tool_call_hook(
             })
         })
     })
+}
+
+/// The text that replaces a tool result when the `tool_result` transforms
+/// could not run. A plugin may use the transforms to remove values the model
+/// must not see, so the host fails closed instead of passing the result on.
+const TOOL_RESULT_WITHHELD: &str =
+    "[tool result withheld: the extension tool_result transforms could not run]";
+
+/// Run the plugin `tool_result` transforms over one result on a blocking
+/// thread. `None` means no transform is registered. When a transform ran, an
+/// unchanged result is still returned so the caller can distinguish it from a
+/// skipped dispatch.
+async fn run_tool_result_transforms(
+    session: &ExtensionSession,
+    tool_call_id: String,
+    tool_name: String,
+    input: serde_json::Value,
+    result: rpi_agent::AgentToolResult,
+    is_error: bool,
+) -> Option<rpi_agent::AgentToolResult> {
+    let snapshot = session.snapshot_arc()?;
+    if snapshot.tool_result().is_empty() {
+        return None;
+    }
+    let keepalive = session.keepalive();
+    let withheld = rpi_agent::AgentToolResult::error_text(TOOL_RESULT_WITHHELD);
+    let transformed = tokio::task::spawn_blocking(move || {
+        // A started blocking callback outlives a dropped awaiter: keep the
+        // plugin libraries loaded until every handler has returned.
+        let _keepalive = keepalive;
+        if !snapshot.is_active() {
+            return rpi_agent::AgentToolResult::error_text(TOOL_RESULT_WITHHELD);
+        }
+        match rpi_extensions::emit_tool_result_with_status(
+            &tool_call_id,
+            &tool_name,
+            &input,
+            &result,
+            is_error,
+            &snapshot,
+        ) {
+            Ok(Some(changed)) => changed,
+            Ok(None) => result,
+            // A concurrent /reload invalidated the snapshot before the
+            // blocking callback could dispatch. Never pass the unchecked
+            // output to the model: it may still contain secrets that a
+            // plugin's transform was supposed to remove.
+            Err(()) => rpi_agent::AgentToolResult::error_text(TOOL_RESULT_WITHHELD),
+        }
+    })
+    .await;
+    match transformed {
+        Ok(changed) => Some(changed),
+        Err(_) => Some(withheld),
+    }
+}
+
+/// `after_tool_call` hook: pass every finished tool result, success or error
+/// (a bash exit != 0 returns its output as an error result), and every fresh
+/// immediate failure through the plugin `tool_result` transforms. Resolves the
+/// session per call, like the tool-call hook, so it follows `/reload`; child
+/// harnesses inherit it. A stale or unavailable session fails closed.
+fn extension_tool_result_hook(sessions: ExtensionSessionCell) -> rpi_agent::AfterToolCall {
+    Arc::new(move |ctx: rpi_agent::AfterToolCallContext<'_>, _signal| {
+        let session = sessions.lock().map(|session| session.clone()).ok();
+        let tool_call_id = ctx.tool_call.id.clone();
+        let tool_name = ctx.tool_call.name.clone();
+        let input = ctx.args.clone();
+        let result = ctx.result.clone();
+        let is_error = ctx.is_error;
+        Box::pin(async move {
+            let changed = match session {
+                Some(session) => {
+                    match run_tool_result_transforms(
+                        &session,
+                        tool_call_id,
+                        tool_name,
+                        input,
+                        result,
+                        is_error,
+                    )
+                    .await
+                    {
+                        Some(changed) => changed,
+                        // No transform is registered: leave the tool's result
+                        // untouched, including its usage and terminate fields.
+                        None => return None,
+                    }
+                }
+                // A poisoned session lock: withhold rather than pass unchecked.
+                None => rpi_agent::AgentToolResult::error_text(TOOL_RESULT_WITHHELD),
+            };
+            Some(rpi_agent::AfterToolCallResult {
+                content: Some(changed.content),
+                details: Some(changed.details),
+                ..Default::default()
+            })
+        })
+    })
+}
+
+/// A vetoed call's reason, offered to the `tool_result` transforms as the text
+/// of the blocked result (`isError: true`, `details: {"blocked": true}`). The
+/// first non-empty text block of the changed result becomes the reason the
+/// model reads, so the vetoing plugin can explain the block. With no change
+/// the host's reason stays.
+async fn veto_reason_via_transforms(
+    session: &ExtensionSession,
+    tool_call_id: &str,
+    tool_name: &str,
+    params: &serde_json::Value,
+    reason: String,
+) -> String {
+    let mut blocked = rpi_agent::AgentToolResult::error_text(reason.clone());
+    blocked.details = serde_json::json!({ "blocked": true });
+    let changed = run_tool_result_transforms(
+        session,
+        tool_call_id.to_string(),
+        tool_name.to_string(),
+        params.clone(),
+        blocked,
+        true,
+    )
+    .await;
+    changed
+        .and_then(|result| {
+            result.content.into_iter().find_map(|part| match part {
+                rpi_agent::TextContentOrImage::Text(text) => {
+                    (!text.text.trim().is_empty()).then_some(text.text)
+                }
+                _ => None,
+            })
+        })
+        .unwrap_or(reason)
 }
 
 // ===========================================================================
@@ -1664,37 +1974,51 @@ impl ReloadContext {
     }
 }
 
-/// Dispatch a no-payload lifecycle event (e.g. `SessionStart`, `SessionShutdown`,
-/// the rpi-specific `BeforeTuiStart`) to every extension handler subscribed to
-/// that tag, with **veto** + **timeout** semantics (P1).
+/// Dispatch a no-payload lifecycle event using the live extension-session cell.
 ///
-/// Resolves the **current** extension session from the reload cell so a
-/// `/reload`-swapped session is honored. Each handler runs on a blocking thread
-/// with a per-event timeout ([`rpi_extensions::lifecycle_timeout_for`]); a
-/// handler returning [`rpi_plugin_sdk::EVENT_HANDLER_ABORT`] vetoes the phase
-/// and this returns `Some(reason)`. No-op (`None`) when no plugins loaded, no
-/// handler subscribes, or the registry is stale.
+/// This is the cell-based counterpart to [`dispatch_session_event_async`]. It
+/// lets headless RPC tasks retain the live session without borrowing the larger
+/// [`ReloadContext`]. The snapshot and keepalive are cloned before awaiting, so
+/// a concurrent `/reload` neither invalidates the plugin function pointers
+/// mid-dispatch nor keeps a swapped-out registry alive.
 ///
-/// The caller decides what a veto means: a `BeforeTuiStart` veto aborts startup
-/// (never enter the TUI); `SessionStart`/`SessionShutdown` vetoes are advisory
-/// (the session is already up or already closing).
-pub async fn dispatch_session_event_async(
-    reload_context: &ReloadContext,
+/// Each handler runs on a blocking thread with a per-event timeout
+/// ([`rpi_extensions::lifecycle_timeout_for`]); a handler returning
+/// [`rpi_plugin_sdk::EVENT_HANDLER_ABORT`] is reported as `Some(reason)`.
+/// Returns `None` when no plugins are loaded, no handler subscribes, or the
+/// registry is stale (a `/reload` swapped the session out).
+pub async fn dispatch_session_event_from_cell(
+    extension_session: &ExtensionSessionCell,
     tag: rpi_plugin_sdk::EventTag,
 ) -> Option<String> {
-    // Take the snapshot Arc + keepalive, drop the session lock, then dispatch —
-    // we must not hold the session cell's mutex across the await (a handler
-    // could re-enter a reload path that locks it). Holding the keepalive across
-    // the await keeps the cdylibs (owning the handler fn pointers) mapped even
-    // if a concurrent `/reload` swaps the session cell out.
     let (snapshot, keepalive) = {
-        let session = reload_context.extension_session.lock().unwrap();
+        // A poisoned cell must not panic the caller (the TUI loop dispatches
+        // these events between UI actions): the session contents are only ever
+        // replaced wholesale, so recovering the guard is safe.
+        let session = extension_session
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         (session.snapshot_arc(), session.keepalive())
     };
     match snapshot {
         Some(snapshot) => rpi_extensions::dispatch_lifecycle_event(&snapshot, tag, keepalive).await,
         None => None,
     }
+}
+
+/// Dispatch a no-payload lifecycle event through the current reload context.
+///
+/// Resolves the **current** extension session from the reload cell so a
+/// `/reload`-swapped session is honored. The caller decides what a veto means:
+/// a `BeforeTuiStart` veto aborts startup (never enter the TUI);
+/// `SessionStart`/`SessionShutdown` and the session-tree events dispatched by
+/// the interactive TUI and RPC paths are advisory — the host logs the reason
+/// and continues.
+pub async fn dispatch_session_event_async(
+    reload_context: &ReloadContext,
+    tag: rpi_plugin_sdk::EventTag,
+) -> Option<String> {
+    dispatch_session_event_from_cell(&reload_context.extension_session, tag).await
 }
 
 /// Join plugin teardown before unloading modules. A detached timed-out handler
@@ -1783,8 +2107,7 @@ pub async fn reload_extension_resources(
     reload_extension_resources_with_diagnostics(harness, ctx, Arc::new(NullDiagnostics)).await
 }
 
-/// Reload extensions and resources through the guarded loader with a host
-/// supplied diagnostics sink.
+/// Reload extensions and resources while allowing the host to collect diagnostics.
 pub async fn reload_extension_resources_with_diagnostics(
     harness: &AgentHarness,
     ctx: &ReloadContext,
@@ -2568,8 +2891,22 @@ pub(crate) fn resolve_project_trust(args: &Args, cwd: &Path) -> bool {
 /// lifetime). Scan order: configured project paths, project `.rpi/extensions`,
 /// configured/global conventional paths, then any
 /// `--extensions-dir` flags (scanned after the defaults — `args.rs`).
-/// Existing callers use [`NullDiagnostics`]; hosts that need loader reporting
-/// should use [`prepare_extensions_with_diagnostics`].
+/// Diagnostics are a no-op sink for now; load skips/ABI mismatches surface via
+/// the `--verbose` summary.
+fn startup_extension_dirs(args: &Args, cwd: &Path, project_trusted: bool) -> Vec<PathBuf> {
+    let mut dirs = if args.dev_local_only {
+        Vec::new()
+    } else if args.project_only {
+        project_extension_dirs(cwd)
+    } else if project_trusted {
+        extension_dirs(cwd)
+    } else {
+        global_extension_dirs()
+    };
+    dirs.extend(args.extensions_dir.iter().cloned());
+    dirs
+}
+
 pub(crate) fn load_extensions(
     args: &Args,
     cwd: &Path,
@@ -2595,16 +2932,7 @@ fn load_extensions_with_diagnostics(
     if args.no_extensions {
         return ExtensionSession::none();
     }
-    let mut dirs = if args.dev_local_only {
-        Vec::new()
-    } else if args.project_only {
-        project_extension_dirs(cwd)
-    } else if project_trusted {
-        extension_dirs(cwd)
-    } else {
-        global_extension_dirs()
-    };
-    dirs.extend(args.extensions_dir.iter().cloned());
+    let dirs = startup_extension_dirs(args, cwd, project_trusted);
     let leases = match crate::resource_management::host_leases(cwd) {
         Ok(leases) => leases,
         Err(error) => {
@@ -2615,6 +2943,66 @@ fn load_extensions_with_diagnostics(
     load_extensions_from_dirs(args, &dirs, action_bridge, Some(leases), diagnostics)
 }
 
+/// Replace the default global extension directory with the registry-selected
+/// file list. The loader otherwise scans every cdylib in that directory,
+/// which re-loads retired versioned artifacts after an rpi-web update and
+/// makes two `ownsStdio` extensions race for stdio ownership.
+///
+/// Only the conventional `<agent_dir>/extensions` directory is rewritten.
+/// Project dirs and user-configured extension dirs stay directory-scanned;
+/// unmanaged legacy cdylibs in the global dir are preserved explicitly.
+fn registry_aware_extension_inputs(
+    dirs: &[PathBuf],
+    explicit_files: &[PathBuf],
+) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    // `agent_dir` owns the registry file; `global_dir` is the directory the
+    // loader would otherwise scan. Keep both: the helpers take the agent dir.
+    let agent_dir = crate::config::agent_dir().ok();
+    let global_dir = agent_dir.as_ref().map(|dir| dir.join("extensions"));
+    let mut filtered_dirs = Vec::with_capacity(dirs.len());
+    let mut files = explicit_files.to_vec();
+    let mut global_dir_handled = false;
+    for dir in dirs {
+        let is_global = global_dir
+            .as_ref()
+            .is_some_and(|global| same_extension_dir(global, dir));
+        if is_global {
+            if !global_dir_handled {
+                global_dir_handled = true;
+                // An unreadable registry cannot tell us which artifacts are
+                // retired, so fall back to the historical directory scan rather
+                // than silently loading no global extension at all.
+                let selection = agent_dir.as_ref().map(|agent| {
+                    (
+                        crate::install::active_global_native_package_artifacts_at(agent),
+                        crate::install::unregistered_global_native_package_artifacts_at(agent),
+                    )
+                });
+                match selection {
+                    Some((Ok(active), Ok(legacy))) => {
+                        files.extend(active);
+                        files.extend(legacy);
+                    }
+                    _ => filtered_dirs.push(dir.clone()),
+                }
+            }
+            continue;
+        }
+        filtered_dirs.push(dir.clone());
+    }
+    (filtered_dirs, files)
+}
+
+fn same_extension_dir(left: &Path, right: &Path) -> bool {
+    if left == right {
+        return true;
+    }
+    match (std::fs::canonicalize(left), std::fs::canonicalize(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => false,
+    }
+}
+
 fn load_extensions_from_dirs(
     args: &Args,
     dirs: &[PathBuf],
@@ -2622,6 +3010,7 @@ fn load_extensions_from_dirs(
     host_guard: Option<Arc<dyn Send + Sync>>,
     diagnostics: Arc<dyn PluginDiagnostics>,
 ) -> ExtensionSession {
+    let (dirs, files) = registry_aware_extension_inputs(dirs, &args.extension);
     // B5a: the action bridge is cloned into every loaded plugin's vtable
     // `user_data` so post-register `runtime_action` calls recover the harness
     // host from any thread. The call site already gates `load_extensions` behind
@@ -2629,8 +3018,8 @@ fn load_extensions_from_dirs(
     // `--no-extensions` branch (which calls `ExtensionSession::none()` directly)
     // and tests. Explicit `--extension`/`-e` files load after the dirs.
     rpi_extensions::load_session_mixed_guarded(
-        dirs,
-        &args.extension,
+        &dirs,
+        &files,
         diagnostics,
         action_bridge,
         host_guard,
@@ -2773,7 +3162,7 @@ fn build_tools_bound(
         all.push((
             "durable",
             HarnessTool::new(Arc::new(crate::native_durable::NativeDurableTool::new(
-                durable_binding,
+                durable_binding.clone(),
             ))),
         ));
     }
@@ -2790,6 +3179,20 @@ fn build_tools_bound(
                 all.retain(|(name, _)| default_tools.iter().any(|t| t == name));
             }
         }
+    }
+
+    // Host-integrated agent-to-agent messaging: only when the embedding host
+    // installed a delivery door. A bare CLI session never advertises a tool it
+    // cannot service.
+    if crate::message_agent::handler_installed()
+        && tool_name_allowed(crate::message_agent::MESSAGE_AGENT_TOOL_NAME, args)
+    {
+        all.push((
+            crate::message_agent::MESSAGE_AGENT_TOOL_NAME,
+            HarnessTool::new(crate::message_agent::create_message_agent_tool(
+                durable_binding.clone(),
+            )),
+        ));
     }
 
     // `--no-builtin-tools` disables the built-in set but would keep
@@ -2859,6 +3262,7 @@ async fn build_session(
     selection: &SessionSelection,
     cwd: &str,
     selected: Option<&crate::resource_selection::ResolvedSelection>,
+    prepared_restore: Option<rpi_harness::session::jsonl::PreparedJsonlRestore>,
 ) -> Result<Session, BuildError> {
     match selection {
         SessionSelection::Ephemeral => Ok(ephemeral_session()),
@@ -2874,7 +3278,9 @@ async fn build_session(
         }
         SessionSelection::Latest { .. }
         | SessionSelection::ById { .. }
-        | SessionSelection::ByExactId { .. } => restore_session(selection, cwd).await,
+        | SessionSelection::ByExactId { .. } => {
+            restore_session(selection, cwd, prepared_restore).await
+        }
         SessionSelection::Fork { source, dir } => {
             fork_session_at_launch(source, dir, cwd, selected).await
         }
@@ -2886,7 +3292,11 @@ async fn build_session(
 /// match the request, then open the matched file and wrap it in a `Session`
 /// facade. The restored transcript renders into the TUI at startup and the
 /// harness continues appending to the same file.
-async fn restore_session(selection: &SessionSelection, cwd: &str) -> Result<Session, BuildError> {
+async fn restore_session(
+    selection: &SessionSelection,
+    cwd: &str,
+    prepared_restore: Option<rpi_harness::session::jsonl::PreparedJsonlRestore>,
+) -> Result<Session, BuildError> {
     // `resolve_restore_target` is newest-first; `Latest` takes the head, `ById`
     // matches the id exactly or by file-name containment (so `--session 01a02…`
     // or a partial id works, mirroring the TS id/path matching).
@@ -2912,6 +3322,25 @@ async fn restore_session(selection: &SessionSelection, cwd: &str) -> Result<Sess
             _ => unreachable!("resolve_restore_target only returns None for restore selections"),
         };
     };
+    if let Some(prepared) = prepared_restore {
+        let prepared_meta = prepared.metadata();
+        if prepared_meta.id != meta.id {
+            return Err(BuildError::SessionOpen(
+                "session changed during restore preparation".into(),
+            ));
+        }
+        let storage = prepared
+            .commit()
+            .await
+            .map_err(|e| BuildError::SessionOpen(format!("open {}: {e}", meta.path)))?;
+        let progress_upgrade = StartupSpan::start(Phase::ProgressUpgrade);
+        let storage = storage
+            .enable_progress_under_exclusive_lock()
+            .await
+            .map_err(|e| BuildError::SessionOpen(format!("upgrade {}: {e}", meta.path)))?;
+        progress_upgrade.finish();
+        return Ok(Session::new(Arc::new(storage), None));
+    }
     let sessions_root = selection_dir(selection);
     open_session(&meta, cwd, &sessions_root)
         .await
@@ -4364,6 +4793,402 @@ mod tests {
         assert!(invoke_test_tool_hook(&hook).await.is_none());
     }
 
+    /// Replaces every result with one text block that names what it saw:
+    /// `isError`, `details.blocked` and the first text of the result.
+    extern "C" fn label_test_tool_result(
+        event: rpi_plugin_sdk::StbStringRef,
+        out: *mut rpi_plugin_sdk::StbString,
+        _: *mut std::ffi::c_void,
+    ) -> i32 {
+        // SAFETY: the host keeps the envelope and the output slot live for the call.
+        let event: serde_json::Value = serde_json::from_str(unsafe { event.as_str() }).unwrap();
+        let text = format!(
+            "isError={} blocked={} text={}",
+            event["isError"],
+            event["details"]["blocked"],
+            event["content"][0]["text"].as_str().unwrap_or_default()
+        );
+        let patch = serde_json::json!({"content": [{"type": "text", "text": text}]});
+        unsafe { *out = rpi_plugin_sdk::StbString::from_string(patch.to_string()) };
+        0
+    }
+
+    extern "C" fn whitespace_then_reason_transform(
+        event: rpi_plugin_sdk::StbStringRef,
+        out: *mut rpi_plugin_sdk::StbString,
+        _: *mut std::ffi::c_void,
+    ) -> i32 {
+        // SAFETY: the host keeps the envelope and output slot live for the call.
+        let event: serde_json::Value = serde_json::from_str(unsafe { event.as_str() }).unwrap();
+        let reason = format!("REASON: {}", event["content"][0]["text"].as_str().unwrap());
+        let patch = serde_json::json!({
+            "content": [
+                {"type": "text", "text": "   "},
+                {"type": "text", "text": reason}
+            ]
+        });
+        unsafe { *out = rpi_plugin_sdk::StbString::from_string(patch.to_string()) };
+        0
+    }
+
+    extern "C" fn redacting_test_tool_result(
+        _event: rpi_plugin_sdk::StbStringRef,
+        out: *mut rpi_plugin_sdk::StbString,
+        _: *mut std::ffi::c_void,
+    ) -> i32 {
+        let patch = serde_json::json!({
+            "content": [{"type": "text", "text": "REVIEW-REDACTED"}]
+        });
+        // SAFETY: the host keeps the output slot live for the callback.
+        unsafe { *out = rpi_plugin_sdk::StbString::from_string(patch.to_string()) };
+        0
+    }
+
+    /// A session with a `ToolCall` gate that vetoes every call and/or the
+    /// labelling `tool_result` transform.
+    fn test_session(gate: bool, transform: bool) -> ExtensionSession {
+        let mut registry = rpi_extensions::ExtensionRegistry::new();
+        if gate {
+            registry.register_event_handler(
+                "gate".into(),
+                rpi_plugin_sdk::EventTag::ToolCall,
+                deny_test_tool_call,
+                std::ptr::null_mut(),
+            );
+        }
+        if transform {
+            registry.register_tool_result(
+                label_test_tool_result,
+                rpi_plugin_sdk::callbacks::free_string,
+                std::ptr::null_mut(),
+            );
+        }
+        ExtensionSession::from_parts(
+            Arc::new(registry.snapshot()),
+            rpi_extensions::PluginKeepalive::empty(),
+            Vec::new(),
+            None,
+        )
+    }
+
+    fn invoke_test_result_hook_future(
+        hook: &rpi_agent::AfterToolCall,
+        result: &rpi_agent::AgentToolResult,
+        is_error: bool,
+    ) -> futures::future::BoxFuture<'static, Option<rpi_agent::AfterToolCallResult>> {
+        let message = rpi_ai::providers::faux::faux_assistant_message(
+            "result",
+            rpi_ai::types::StopReason::ToolUse,
+        );
+        let rpi_ai::types::Content::ToolCall(call) =
+            rpi_ai::types::Content::tool_call("call", "bash", serde_json::json!({"command":"x"}))
+        else {
+            unreachable!()
+        };
+        hook(
+            rpi_agent::AfterToolCallContext {
+                assistant_message: &message,
+                tool_call: &call,
+                args: &call.arguments,
+                result,
+                is_error,
+                context: &rpi_agent::AgentContext::default(),
+            },
+            tokio_util::sync::CancellationToken::new(),
+        )
+    }
+
+    async fn invoke_test_result_hook(
+        hook: &rpi_agent::AfterToolCall,
+        result: &rpi_agent::AgentToolResult,
+        is_error: bool,
+    ) -> Option<rpi_agent::AfterToolCallResult> {
+        invoke_test_result_hook_future(hook, result, is_error).await
+    }
+
+    fn first_text(content: &[rpi_agent::TextContentOrImage]) -> &str {
+        match content.first() {
+            Some(rpi_agent::TextContentOrImage::Text(text)) => &text.text,
+            _ => panic!("expected a text block"),
+        }
+    }
+
+    #[tokio::test]
+    async fn tool_result_hook_transforms_success_and_error_results() {
+        let sessions = Arc::new(Mutex::new(ExtensionSession::none()));
+        let hook = extension_tool_result_hook(sessions.clone());
+        let output = rpi_agent::AgentToolResult::text("exit 3: secret output");
+        // No plugin, and a plugin without a transform: the result is untouched.
+        assert!(invoke_test_result_hook(&hook, &output, true)
+            .await
+            .is_none());
+        *sessions.lock().unwrap() = test_session(true, false);
+        assert!(invoke_test_result_hook(&hook, &output, true)
+            .await
+            .is_none());
+
+        // A transform added later (as by /reload) sees success and error results.
+        *sessions.lock().unwrap() = test_session(false, true);
+        for is_error in [false, true] {
+            let changed = invoke_test_result_hook(&hook, &output, is_error)
+                .await
+                .expect("the transform changed the result");
+            assert_eq!(
+                first_text(changed.content.as_deref().unwrap()),
+                format!("isError={is_error} blocked=null text=exit 3: secret output")
+            );
+            assert!(
+                changed.is_error.is_none(),
+                "the transform does not change whether the call failed"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn tool_result_hook_withholds_the_result_when_the_session_lock_is_poisoned() {
+        let sessions = Arc::new(Mutex::new(test_session(false, true)));
+        let poison = sessions.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = poison.lock().unwrap();
+            panic!("poison the session lock");
+        })
+        .join();
+        let hook = extension_tool_result_hook(sessions);
+        let output = rpi_agent::AgentToolResult::text("secret output");
+        let changed = invoke_test_result_hook(&hook, &output, false)
+            .await
+            .expect("withheld");
+        assert_eq!(
+            first_text(changed.content.as_deref().unwrap()),
+            TOOL_RESULT_WITHHELD
+        );
+    }
+
+    #[tokio::test]
+    async fn vetoed_call_reason_passes_through_the_tool_result_transforms() {
+        // Without a transform the model reads the host's reason.
+        let sessions = Arc::new(Mutex::new(test_session(true, false)));
+        let hook =
+            extension_tool_call_hook(sessions.clone(), rpi_extensions::UiDialogMailbox::new());
+        let host_reason = invoke_test_tool_hook(&hook).await.unwrap().reason.unwrap();
+        assert!(host_reason.contains("gate"));
+
+        // With one, the transform's text replaces it, and the transform can
+        // tell a vetoed call from a failed one.
+        *sessions.lock().unwrap() = test_session(true, true);
+        let result = invoke_test_tool_hook(&hook).await.unwrap();
+        assert!(result.block);
+        assert_eq!(
+            result.reason.unwrap(),
+            format!("isError=true blocked=true text={host_reason}")
+        );
+    }
+
+    #[tokio::test]
+    async fn review_reload_between_snapshot_capture_and_dispatch_withholds_result() {
+        let old_session = test_session(false, true);
+        let old_snapshot = old_session.snapshot_arc().expect("test transform");
+        let sessions = Arc::new(Mutex::new(old_session));
+        let hook = extension_tool_result_hook(sessions.clone());
+        let output = rpi_agent::AgentToolResult::text("secret output");
+        // Capture the hook's future without polling it: the session snapshot
+        // is already fixed, exactly as it is before dispatch to the blocking
+        // callback.
+        let pending = invoke_test_result_hook_future(&hook, &output, false);
+
+        // Invalidate/swap as /reload does before the captured future runs.
+        old_snapshot.active_flag().store(false, Ordering::SeqCst);
+        *sessions.lock().unwrap() = test_session(false, true);
+
+        let changed = pending.await.expect("stale dispatch fails closed");
+        assert_eq!(
+            first_text(changed.content.as_deref().unwrap()),
+            TOOL_RESULT_WITHHELD
+        );
+    }
+
+    #[tokio::test]
+    async fn review_veto_uses_first_nonempty_text() {
+        let sessions = Arc::new(Mutex::new(test_session(true, false)));
+        let hook =
+            extension_tool_call_hook(sessions.clone(), rpi_extensions::UiDialogMailbox::new());
+        let host_reason = invoke_test_tool_hook(&hook).await.unwrap().reason.unwrap();
+
+        let mut registry = rpi_extensions::ExtensionRegistry::new();
+        registry.register_event_handler(
+            "gate".into(),
+            rpi_plugin_sdk::EventTag::ToolCall,
+            deny_test_tool_call,
+            std::ptr::null_mut(),
+        );
+        registry.register_tool_result(
+            whitespace_then_reason_transform,
+            rpi_plugin_sdk::callbacks::free_string,
+            std::ptr::null_mut(),
+        );
+        *sessions.lock().unwrap() = ExtensionSession::from_parts(
+            Arc::new(registry.snapshot()),
+            rpi_extensions::PluginKeepalive::empty(),
+            Vec::new(),
+            None,
+        );
+
+        let result = invoke_test_tool_hook(&hook).await.unwrap();
+        assert!(result.block);
+        assert_eq!(result.reason.unwrap(), format!("REASON: {host_reason}"));
+    }
+
+    #[tokio::test]
+    async fn review_validation_error_passes_through_cli_result_transform() {
+        let mut registry = rpi_extensions::ExtensionRegistry::new();
+        registry.register_tool_result(
+            redacting_test_tool_result,
+            rpi_plugin_sdk::callbacks::free_string,
+            std::ptr::null_mut(),
+        );
+        let sessions = Arc::new(Mutex::new(ExtensionSession::from_parts(
+            Arc::new(registry.snapshot()),
+            rpi_extensions::PluginKeepalive::empty(),
+            Vec::new(),
+            None,
+        )));
+        let after = extension_tool_result_hook(sessions);
+        let mut context = rpi_agent::AgentContext::default();
+        context.tools = vec![Arc::new(SchemaTool {
+            schema: rpi_ai::types::Tool {
+                name: "integer".into(),
+                description: "accepts an integer".into(),
+                parameters: rpi_ai::types::Schema::new(serde_json::json!({
+                    "type": "object",
+                    "properties": {"value": {"type": "integer"}},
+                    "required": ["value"]
+                })),
+                constrained_sampling: None,
+            },
+        })];
+        let tool_call = match rpi_ai::types::Content::tool_call(
+            "call",
+            "integer",
+            serde_json::json!({"value": "invalid-secret"}),
+        ) {
+            rpi_ai::types::Content::ToolCall(call) => call,
+            _ => unreachable!(),
+        };
+        let assistant = rpi_ai::providers::faux::faux_assistant_message(
+            rpi_ai::providers::faux::FauxBlock::ToolCall {
+                name: "integer".into(),
+                id: "call".into(),
+                arguments: tool_call.arguments.clone(),
+            },
+            rpi_ai::types::StopReason::ToolUse,
+        );
+        context
+            .messages
+            .push(rpi_agent::message::AgentMessage::Assistant(Box::new(
+                assistant,
+            )));
+        let (collector, events) = rpi_agent::events::CollectorEmitter::new();
+        let emit: Arc<dyn rpi_agent::AgentEmitter> = Arc::new(collector);
+        let config = rpi_agent::hooks::AgentLoopConfig {
+            model: rpi_ai::model::Model::new(
+                "test",
+                "test",
+                rpi_ai::types::Api::Other("test".into()),
+                "test",
+                "",
+            ),
+            convert_to_llm: rpi_agent::hooks::default_convert_to_llm_fn(),
+            convert_to_llm_incremental: None,
+            transform_context: None,
+            get_api_key: None,
+            should_stop_after_turn: None,
+            prepare_next_turn: None,
+            after_tool_results: None,
+            get_steering_messages: None,
+            get_follow_up_messages: None,
+            pending_message_count: None,
+            before_tool_call: None,
+            after_tool_call: Some(after),
+            provider_hooks: None,
+            tool_execution: rpi_agent::types::ToolExecutionMode::Sequential,
+            thinking_level: rpi_ai::types::ThinkingLevel::default(),
+            api_key: None,
+            timeout: None,
+            stream_idle_timeout: None,
+            max_retries: None,
+            max_retry_delay: None,
+            cache_retention: rpi_ai::provider::CacheRetention::default(),
+            session_id: None,
+            signal: tokio_util::sync::CancellationToken::new(),
+        };
+        // Only the pending assistant's tool calls run; the empty stream fn is
+        // never called before the loop finishes this batch.
+        let stream_fn = rpi_agent::stream_fn::stream_fn(|_, _, opts| {
+            let (mut producer, stream) =
+                rpi_ai::event_stream::create_assistant_message_event_stream_with_cancellation(
+                    &opts.signal,
+                );
+            tokio::spawn(async move {
+                let message = rpi_ai::types::AssistantMessage::terminal(
+                    rpi_ai::types::Api::Other("test".into()),
+                    "test",
+                    "test",
+                    rpi_ai::types::StopReason::Stop,
+                    "done",
+                    0,
+                );
+                producer
+                    .push(rpi_ai::types::AssistantMessageEvent::Done {
+                        reason: rpi_ai::types::DoneReason::Stop,
+                        message,
+                    })
+                    .await;
+            });
+            stream
+        });
+        rpi_agent::run_agent_loop_from_assistant(context, config, emit, stream_fn)
+            .await
+            .expect("agent loop finishes");
+
+        let events = events.lock().unwrap();
+        let result = events.iter().find_map(|event| match event {
+            rpi_agent::AgentEvent::ToolExecutionEnd { result, .. } => Some(result),
+            _ => None,
+        });
+        let result = result.expect("validation failure reaches tool execution end");
+        let text = match &result.content[0] {
+            rpi_agent::TextContentOrImage::Text(text) => &text.text,
+            _ => panic!("expected a text result"),
+        };
+        assert_eq!(text, "REVIEW-REDACTED");
+        assert!(!text.contains("invalid-secret"));
+        assert!(!text.contains("Received arguments"));
+    }
+
+    /// Minimal schema-only tool for the immediate-validation regression.
+    struct SchemaTool {
+        schema: rpi_ai::types::Tool,
+    }
+
+    #[async_trait::async_trait]
+    impl rpi_agent::AgentTool for SchemaTool {
+        fn schema(&self) -> &rpi_ai::types::Tool {
+            &self.schema
+        }
+        fn label(&self) -> &str {
+            "schema tool"
+        }
+        async fn execute(
+            &self,
+            _id: &str,
+            _params: serde_json::Value,
+            _signal: tokio_util::sync::CancellationToken,
+            _on_update: Arc<dyn Fn(rpi_agent::types::ToolResultPartial) + Send + Sync>,
+        ) -> Result<rpi_agent::types::AgentToolResult, rpi_agent::AgentError> {
+            unreachable!("invalid arguments must not execute this tool")
+        }
+    }
+
     /// A unique scratch file for one summary test.
     fn scratch(name: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()
@@ -5092,6 +5917,131 @@ mod tests {
     }
 
     #[test]
+    fn registry_aware_global_selection_falls_back_when_the_registry_is_corrupt() {
+        struct RestoreConfigDir(Option<std::ffi::OsString>);
+
+        impl Drop for RestoreConfigDir {
+            fn drop(&mut self) {
+                match self.0.take() {
+                    Some(value) => std::env::set_var(crate::config::CONFIG_DIR_ENV, value),
+                    None => std::env::remove_var(crate::config::CONFIG_DIR_ENV),
+                }
+            }
+        }
+
+        let _guard = crate::config::test_support::env_lock().lock().unwrap();
+        let _restore = RestoreConfigDir(std::env::var_os(crate::config::CONFIG_DIR_ENV));
+        let tmp = tempfile::tempdir().unwrap();
+        let agent = tmp.path().join("agent");
+        let extensions = agent.join("extensions");
+        std::fs::create_dir_all(&extensions).unwrap();
+        std::fs::write(agent.join("native-packages.json"), b"{ this is not json").unwrap();
+        std::env::set_var(crate::config::CONFIG_DIR_ENV, &agent);
+
+        // An unreadable registry cannot tell us which artifacts are retired. Keep
+        // the historical directory scan instead of silently loading nothing.
+        let dirs = vec![extensions.clone()];
+        let (scan_dirs, files) = registry_aware_extension_inputs(&dirs, &[]);
+        assert!(
+            scan_dirs.contains(&extensions),
+            "a corrupt registry must not disable every global extension"
+        );
+        assert!(files.is_empty());
+    }
+
+    #[test]
+    fn startup_and_reload_use_registry_aware_global_extension_selection() {
+        struct RestoreConfigDir(Option<std::ffi::OsString>);
+
+        impl Drop for RestoreConfigDir {
+            fn drop(&mut self) {
+                match self.0.take() {
+                    Some(value) => std::env::set_var(crate::config::CONFIG_DIR_ENV, value),
+                    None => std::env::remove_var(crate::config::CONFIG_DIR_ENV),
+                }
+            }
+        }
+
+        let _guard = crate::config::test_support::env_lock().lock().unwrap();
+        let _restore = RestoreConfigDir(std::env::var_os(crate::config::CONFIG_DIR_ENV));
+        let tmp = tempfile::tempdir().unwrap();
+        let agent = tmp.path().join("agent");
+        let cwd = tmp.path().join("project");
+        let extensions = agent.join("extensions");
+        std::fs::create_dir_all(&extensions).unwrap();
+        std::fs::create_dir_all(&cwd).unwrap();
+
+        let active =
+            extensions.join("librpi_web_extension-v0.1.64-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.so");
+        let stale_same_version =
+            extensions.join("librpi_web_extension-v0.1.64-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.so");
+        let stale_rpi_web =
+            extensions.join("librpi_web_extension-v0.1.63-cccccccccccccccccccccccccccccccc.so");
+        let legacy = extensions.join("legacy_custom.so");
+        for path in [&active, &stale_same_version, &stale_rpi_web, &legacy] {
+            std::fs::write(path, b"cdylib").unwrap();
+        }
+        let registry = serde_json::json!([
+            {
+                "name": "rpi-web",
+                "version": "0.1.64",
+                "source": null,
+                "artifacts": [active.file_name().unwrap().to_str().unwrap()]
+            }
+        ]);
+        std::fs::write(agent.join("native-packages.json"), registry.to_string()).unwrap();
+        std::env::set_var(crate::config::CONFIG_DIR_ENV, &agent);
+
+        let args = Args {
+            trust_override: Some(false),
+            ..Args::default()
+        };
+        let startup_dirs = startup_extension_dirs(&args, &cwd, false);
+        assert!(startup_dirs.contains(&extensions));
+        let (startup_scan_dirs, startup_files) =
+            registry_aware_extension_inputs(&startup_dirs, &args.extension);
+        assert!(!startup_scan_dirs.contains(&extensions));
+        assert!(startup_files.contains(&active));
+        assert!(startup_files.contains(&legacy));
+        assert!(!startup_files.contains(&stale_same_version));
+        assert!(!startup_files.contains(&stale_rpi_web));
+
+        let prepared = prepare_reload_inputs_inner(&args, &cwd, false, || {}).unwrap();
+        let (reload_scan_dirs, reload_files) =
+            registry_aware_extension_inputs(&prepared.extension_dirs, &args.extension);
+        assert!(!reload_scan_dirs.contains(&extensions));
+        assert_eq!(reload_files, startup_files);
+    }
+
+    #[test]
+    fn registry_aware_global_selection_keeps_unmanaged_legacy_cdylib() {
+        struct RestoreConfigDir(Option<std::ffi::OsString>);
+
+        impl Drop for RestoreConfigDir {
+            fn drop(&mut self) {
+                match self.0.take() {
+                    Some(value) => std::env::set_var(crate::config::CONFIG_DIR_ENV, value),
+                    None => std::env::remove_var(crate::config::CONFIG_DIR_ENV),
+                }
+            }
+        }
+
+        let _guard = crate::config::test_support::env_lock().lock().unwrap();
+        let _restore = RestoreConfigDir(std::env::var_os(crate::config::CONFIG_DIR_ENV));
+        let tmp = tempfile::tempdir().unwrap();
+        let agent = tmp.path().join("agent");
+        let extensions = agent.join("extensions");
+        std::fs::create_dir_all(&extensions).unwrap();
+        let legacy = extensions.join("legacy_custom.so");
+        std::fs::write(&legacy, b"cdylib").unwrap();
+        std::env::set_var(crate::config::CONFIG_DIR_ENV, &agent);
+
+        let (dirs, files) = registry_aware_extension_inputs(&[extensions.clone()], &[]);
+        assert!(dirs.is_empty());
+        assert_eq!(files, vec![legacy]);
+    }
+
+    #[test]
     fn reload_preparation_rejects_settings_changed_during_derivation() {
         struct RestoreConfigDir(Option<std::ffi::OsString>);
 
@@ -5707,12 +6657,24 @@ mod tests {
         let header = JsonlV4Header::new("legacycli001".into(), 1, cwd.clone(), None, None, None);
         std::fs::write(&path, encode_header(&header)).unwrap();
         assert!(!sidecar.exists());
-        for _ in 0..2 {
+        for attempt in 0..2 {
             let restored = open_session_by_id_in_dir("legacycli001", &cwd, &sessions)
                 .await
                 .map_err(|e| e.to_string())
                 .unwrap();
-            assert_eq!(restored.session.storage().metadata().id, "legacycli001");
+            // Hold the binding so the OS writer lease can be retired explicitly
+            // below. Dropping the harness is NOT enough: any surviving `Arc` to
+            // the storage keeps the lease alive until the last handle goes away,
+            // so the next `open` of the SAME journal could still observe
+            // "writer lease is already held". That ordering is not
+            // deterministic, which is exactly how this test flaked under CI
+            // concurrency.
+            let storage = restored.session.storage();
+            assert_eq!(storage.metadata().id, "legacycli001");
+            assert!(
+                storage.writer_lease_held(),
+                "reopened binding must own the journal (attempt {attempt})"
+            );
             let provider =
                 FauxProvider::new(FauxScript::new().with_text("continued legacy session"));
             let harness = AgentHarness::create(AgentHarnessOptions {
@@ -5726,6 +6688,17 @@ mod tests {
             .unwrap();
             let run = harness.prompt_text("continue", vec![]).await.unwrap();
             assert!(matches!(run.outcome, HarnessRunOutcome::Completed { .. }));
+            // Retire this binding before the next iteration reopens the journal.
+            // `release_writer_lease` bumps the revocation flag and drops the OS
+            // lease box, so ownership is released now rather than whenever the
+            // last storage handle happens to be dropped.
+            drop(run);
+            drop(harness);
+            storage.release_writer_lease();
+            assert!(
+                !storage.writer_lease_held(),
+                "retired binding must not retain the writer lease"
+            );
         }
         let content = std::fs::read_to_string(&path).unwrap();
         assert!(content.lines().next().unwrap().contains("progressFormat"));

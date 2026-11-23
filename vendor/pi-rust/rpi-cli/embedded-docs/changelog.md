@@ -11,6 +11,134 @@ from; the matching [GitHub Release](../../releases) carries the same notes.
 
 ## [Unreleased]
 
+## [0.27.1](https://github.com/bigfish1913/pi-rust/compare/v0.27.0...v0.27.1) - 2026-11-21
+
+### Added
+
+- *(extensions)* follow the catalog move to pi-rust/rpi-extension ([#398](https://github.com/bigfish1913/pi-rust/pull/398))
+
+### Fixed
+
+- *(rpc)* correlate and settle every native execution lease ([#396](https://github.com/bigfish1913/pi-rust/pull/396))
+
+### Other
+
+- reduce history restore allocations and interrupted recovery hydration ([#394](https://github.com/bigfish1913/pi-rust/pull/394))
+
+### Fixed
+
+- *(rpc)* correlate RPC and autonomous execution leases without mistaking
+  per-attempt `agent_end` for completion. Correlated lifecycle framing requires
+  the parent to set `RPI_RPC_EXECUTION_LIFECYCLE=correlated-v1` on its child;
+  upgrade extcore to a launcher supporting this opt-in. Older clients retain
+  legacy framing and its limitations. Tool-partial congestion may drop partials
+  (the final tool result remains reliable), not the whole connection
+  ([#396](https://github.com/bigfish1913/pi-rust/pull/396)).
+
+## [0.27.0](https://github.com/bigfish1913/pi-rust/compare/v0.26.1...v0.27.0) - 2026-11-20
+
+### Added
+
+- *(tui)* show user message preview in /tree selector ([#390](https://github.com/bigfish1913/pi-rust/pull/390))
+- *(tui)* compact 24x12 gear+rpi startup lockup ([#386](https://github.com/bigfish1913/pi-rust/pull/386))
+
+### Fixed
+
+- *(cli)* make global extension discovery registry-aware, so a retired
+  versioned `rpi-web` cdylib is no longer rediscovered at startup and two
+  `ownsStdio` extensions can no longer race for stdio
+  ([#391](https://github.com/bigfish1913/pi-rust/pull/391))
+- *(harness)* tie the prepared-restore stat fast path to the generation the
+  replay actually consumed, and never trust an unknown (`0`) mtime
+  ([#383](https://github.com/bigfish1913/pi-rust/pull/383))
+
+### Other
+
+- accelerate historical session restore and recovery ([#389](https://github.com/bigfish1913/pi-rust/pull/389))
+- *(harness)* hash prepared restore only after taking ownership ([#379](https://github.com/bigfish1913/pi-rust/pull/379))
+- *(tui)* place screenshots instead of resending them every frame ([#384](https://github.com/bigfish1913/pi-rust/pull/384))
+
+### Changed
+
+- *(tui)* 启动标志换成 24×12 的半块线稿（齿轮环 + 内圆 + `r p i`），并用主题默认
+  前景色（dark 下白、light 下黑）。之前那枚 44×22 的 3D 徽章画的是「实心圆盘 +
+  镂空 rpi」，和 `docs/images/rpi-logo.jpg` 的线稿不是同一张图，缩到终端分辨率
+  远看就是一团斑块；`brand/shape.rs`、`brand/spin.rs`（3D 步进求交、7 秒自转）
+  随之删除，渲染 tick 不再为装饰性动画请求重绘。
+- *(tui)* 欢迎页 header 压到 17 行，80×24 的终端首屏可以完整显示。80×24 下转录
+  视口只有 17 行，旧 header 是 28 行，会滚掉整个标志。除了标志从 22 行降到 12 行，
+  还去掉了 logo 后的空行与和 footer 重复的 `Type your message and press Enter to
+  send.` 一行。
+
+## [0.26.1](https://github.com/bigfish1913/pi-rust/compare/v0.26.0...v0.26.1) - 2026-11-19
+
+### Added
+
+- *(sdk)* take_step! without a caller-side unsafe block ([#378](https://github.com/bigfish1913/pi-rust/pull/378))
+- *(sdk)* keep ABI strings out of plugin unsafe blocks ([#375](https://github.com/bigfish1913/pi-rust/pull/375))
+
+### Other
+
+- *(harness)* state that an expired lease fails closed ([#376](https://github.com/bigfish1913/pi-rust/pull/376))
+
+## [0.26.0](https://github.com/bigfish1913/pi-rust/compare/v0.25.0...v0.26.0) - 2026-11-19
+
+### Added
+
+- *(tui)* extension argument suggestions in the autocomplete pipeline ([#338](https://github.com/bigfish1913/pi-rust/pull/338))
+- *(extensions)* pi editor-draft and completion parity ([#366](https://github.com/bigfish1913/pi-rust/pull/366))
+- *(extensions)* dispatch session-tree lifecycle events
+- *(host)* task leases, runtime approval gate, and message_agent tool ([#348](https://github.com/bigfish1913/pi-rust/pull/348))
+- *(host)* child-agent roster and host-initiated stop ([#355](https://github.com/bigfish1913/pi-rust/pull/355))
+- *(tui)* 启动标志改为可旋转的 3D 齿轮徽章 ([#346](https://github.com/bigfish1913/pi-rust/pull/346))
+- *(tui)* render LaTeX math in the transcript ([#362](https://github.com/bigfish1913/pi-rust/pull/362))
+
+### Fixed
+
+- *(agent)* dispatch `ProviderHooks::after_response` before `MessageEnd` ([#367](https://github.com/bigfish1913/pi-rust/pull/367))
+- *(test)* release the writer lease between legacy session reopens ([#359](https://github.com/bigfish1913/pi-rust/pull/359))
+- *(tui)* pin an explicit user-message foreground in the light theme ([#361](https://github.com/bigfish1913/pi-rust/pull/361))
+- *(tui)* keep word navigation byte-safe on multibyte lines ([#357](https://github.com/bigfish1913/pi-rust/pull/357))
+
+### Performance
+
+- *(host)* reuse one transcript replay during session restore ([#368](https://github.com/bigfish1913/pi-rust/pull/368))
+
+### Documentation
+
+- *(extensions)* state where renderers run and how replies are chosen ([#360](https://github.com/bigfish1913/pi-rust/pull/360))
+
+## [0.25.0](https://github.com/bigfish1913/pi-rust/compare/v0.24.2...v0.25.0) - 2026-11-17
+
+### Added
+
+- *(tools)* bash description param + real write diffs ([#333](https://github.com/bigfish1913/pi-rust/pull/333))
+
+### Fixed
+
+- *(cli)* honor project CDN settings ([#341](https://github.com/bigfish1913/pi-rust/pull/341))
+- *(cli)* run plugin tool_result transforms on every tool result ([#323](https://github.com/bigfish1913/pi-rust/pull/323))
+
+## [0.24.2](https://github.com/bigfish1913/pi-rust/compare/v0.24.1...v0.24.2) - 2026-11-15
+
+### Added
+
+- *(extensions)* reclaim abandoned UI dialog mailbox entries ([#332](https://github.com/bigfish1913/pi-rust/pull/332))
+
+### Fixed
+
+- *(tui)* keep input dock out of native scrollback ([#334](https://github.com/bigfish1913/pi-rust/pull/334))
+
+### Added
+
+- *(extensions)* add `UiDialogMailbox::forget` and the `forget` op for runtime action 17 / `RelayUiDialog`. A plugin that abandons a dialog (timeout, tool cancellation, abort) can now explicitly release the terminal entry that would otherwise remain in `active` for the host's lifetime, because no further `poll` is coming. Pending requests are never removed.
+
+## [0.24.1](https://github.com/bigfish1913/pi-rust/compare/v0.24.0...v0.24.1) - 2026-11-14
+
+### Added
+
+- *(tui)* render README logo with RASCII at 64x32 ([#327](https://github.com/bigfish1913/pi-rust/pull/327))
+
 ## [0.24.0](https://github.com/bigfish1913/pi-rust/compare/v0.23.0...v0.24.0) - 2026-11-13
 
 ### Added

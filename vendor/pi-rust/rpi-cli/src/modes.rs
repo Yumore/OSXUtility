@@ -362,6 +362,7 @@ pub async fn rpc(
         model_catalog,
         ui_dialog,
         oauth_snapshot,
+        None,
         message_updates,
         false,
     )
@@ -374,6 +375,7 @@ pub async fn rpc_with_durable(
     model_catalog: Vec<rpi_ai::Model>,
     ui_dialog: rpi_extensions::UiDialogMailbox,
     oauth_snapshot: Option<Arc<rpi_extensions::RegistrySnapshot>>,
+    extension_session: Option<crate::session::ExtensionSessionCell>,
     message_updates: crate::args::RpcMessageUpdates,
     native_durable: bool,
 ) -> i32 {
@@ -383,8 +385,12 @@ pub async fn rpc_with_durable(
         model_catalog,
         ui_dialog,
         oauth_snapshot,
+        extension_session,
         message_updates,
         native_durable,
+        crate::rpc::execution::lifecycle_enabled(
+            std::env::var_os(crate::rpc::execution::LIFECYCLE_ENV).as_deref(),
+        ),
         tokio::io::BufReader::new(tokio::io::stdin()),
         std::io::stdout(),
     )
@@ -468,14 +474,48 @@ where
     R: tokio::io::AsyncBufRead + Unpin,
     W: Write + Send + 'static,
 {
+    rpc_with_io_and_lifecycle(
+        harness,
+        agent_events,
+        model_catalog,
+        ui_dialog,
+        oauth_snapshot,
+        None,
+        message_updates,
+        input,
+        output,
+    )
+    .await
+}
+
+/// RPC loop with an explicit extension-session cell, so a test can observe the
+/// session lifecycle events the loop dispatches.
+#[cfg(test)]
+async fn rpc_with_io_and_lifecycle<R, W>(
+    harness: &AgentHarness,
+    agent_events: Option<tokio::sync::broadcast::Receiver<AgentEvent>>,
+    model_catalog: Vec<rpi_ai::Model>,
+    ui_dialog: rpi_extensions::UiDialogMailbox,
+    oauth_snapshot: Option<Arc<rpi_extensions::RegistrySnapshot>>,
+    extension_session: Option<crate::session::ExtensionSessionCell>,
+    message_updates: crate::args::RpcMessageUpdates,
+    input: R,
+    output: W,
+) -> i32
+where
+    R: tokio::io::AsyncBufRead + Unpin,
+    W: Write + Send + 'static,
+{
     rpc_with_native_durable_io(
         harness,
         agent_events,
         model_catalog,
         ui_dialog,
         oauth_snapshot,
+        extension_session,
         message_updates,
         false,
+        true,
         input,
         output,
     )
@@ -488,8 +528,10 @@ async fn rpc_with_native_durable_io<R, W>(
     model_catalog: Vec<rpi_ai::Model>,
     ui_dialog: rpi_extensions::UiDialogMailbox,
     oauth_snapshot: Option<Arc<rpi_extensions::RegistrySnapshot>>,
+    extension_session: Option<crate::session::ExtensionSessionCell>,
     message_updates: crate::args::RpcMessageUpdates,
     native_durable: bool,
+    correlated_execution: bool,
     mut input: R,
     output: W,
 ) -> i32
@@ -545,39 +587,48 @@ where
 
     let commit_task = RetainedRpcTask::new(commit_task, pump_stop.clone());
 
-    // A completion response is queued only after its final events, so a
-    // subsequent prompt cannot overtake the previous run's agent_end.
-    let (event_flush_tx, mut event_flush_rx) =
-        tokio::sync::mpsc::unbounded_channel::<tokio::sync::oneshot::Sender<()>>();
-    // Stream fine-grained AgentEvents as JSONL until the receiver closes.
-    let event_task = agent_events.take().map(|mut rx| {
+    // Preserve only the pre-observation backlog for existing callers. All live
+    // RPC events below come from the identity-bearing execution stream.
+    let mut startup_events = Vec::new();
+    if let Some(mut events) = agent_events.take() {
+        loop {
+            match events.try_recv() {
+                Ok(event) => startup_events.push(event),
+                Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    }
+    let (execution_observer, mut execution_events) =
+        rpi_harness::execution::ExecutionObserver::channel(256, writer_failed.clone());
+    let execution_observation =
+        crate::rpc::execution::Observation::new(harness, execution_observer.clone());
+    let events_ready = tokio_util::sync::CancellationToken::new();
+    let event_task = {
         let out = stdout.clone();
         let stop = pump_stop.clone();
+        let ready = events_ready.clone();
         tokio::spawn(async move {
+            tokio::select! {
+                _ = ready.cancelled() => {},
+                _ = stop.cancelled() => return,
+            }
             loop {
                 let received = tokio::select! {
                     _ = stop.cancelled() => {
-                        drain_rpc_events(&out, &mut rx).await;
+                        while let Ok(event) = execution_events.try_recv() {
+                            crate::rpc::execution::forward(&out, event, correlated_execution).await;
+                        }
                         break;
                     }
-                    Some(done) = event_flush_rx.recv() => {
-                        drain_rpc_events(&out, &mut rx).await;
-                        let _ = done.send(());
-                        continue;
-                    }
-                    event = rx.recv() => event,
+                    event = execution_events.recv() => event,
                 };
-                match received {
-                    Ok(event) => write_agent_event(&out, &event).await,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
+                let Some(event) = received else { break };
+                crate::rpc::execution::forward(&out, event, correlated_execution).await;
             }
         })
-    });
-
-    let event_task = event_task.map(|task| RetainedRpcTask::new(task, pump_stop.clone()));
-    let event_flush = event_task.as_ref().map(|_| event_flush_tx);
+    };
+    let event_task = RetainedRpcTask::new(event_task, pump_stop.clone());
 
     // Bridge the extension `UiDialog` mailbox over the rpc channel so a
     // permission-gate extension can ask the client a question mid-run: we emit
@@ -646,6 +697,14 @@ where
         }
     };
     let mut ready = rpc_protocol::ready(message_updates);
+    // Advertise active semantics, not merely support. Legacy clients must not
+    // receive autonomous settlements that can clear another request's admission.
+    if !correlated_execution {
+        ready["semantics"]
+            .as_object_mut()
+            .unwrap()
+            .remove("executionLifecycle");
+    }
     ready["durable"] =
         crate::native_durable::experimental_epoch::capabilities_for(harness, native_durable);
     ready["resourceState"] = serde_json::json!({
@@ -675,6 +734,10 @@ where
         }
     }
     write_line(&stdout, &ready).await;
+    for event in startup_events {
+        write_agent_event(&stdout, &event).await;
+    }
+    events_ready.cancel();
     setup_timing.finish();
 
     loop {
@@ -966,8 +1029,8 @@ where
                 let lane_task = Arc::clone(&lane);
                 let out_task = stdout.clone();
                 let active_task = Arc::clone(&run_active);
-                let mailbox_task = ui_dialog.clone();
-                let flush_events = event_flush.clone();
+                let flush_events = execution_observer.clone();
+                let lifecycle_session = extension_session.clone();
                 let instructions = msg
                     .get("customInstructions")
                     .and_then(|v| v.as_str())
@@ -1008,10 +1071,14 @@ where
                                 return;
                             }
                         };
+                        let execution_request =
+                            rpi_harness::execution::ExecutionRequest::new(id.clone());
+                        let pending_settlement =
+                            crate::rpc::execution::PendingSettlement::new(out_task.failure());
                         write_line(
                             &out_task,
                             &rpc_protocol::response(
-                                Some(id),
+                                Some(id.clone()),
                                 &kind,
                                 Ok(Some(serde_json::json!({"accepted": true}))),
                             ),
@@ -1020,20 +1087,62 @@ where
                         let outcome_cancel = cancel_task.clone();
                         let execute_timing = RpcPhaseTiming::start(phase_diagnostics, "execute");
                         let result = if compact {
-                            rpc_compact_cancellable(&lane_task, instructions, cancel_task).await
+                            if let Some(session) = lifecycle_session.as_ref() {
+                                if let Some(reason) =
+                                    crate::session::dispatch_session_event_from_cell(
+                                        session,
+                                        rpi_plugin_sdk::EventTag::SessionBeforeCompact,
+                                    )
+                                    .await
+                                {
+                                    tracing::warn!(
+                                        %reason,
+                                        "extension vetoed SessionBeforeCompact (advisory)"
+                                    );
+                                }
+                            }
+                            let result = execution_request
+                                .scope(rpc_compact_cancellable(
+                                    &lane_task,
+                                    instructions,
+                                    cancel_task,
+                                ))
+                                .await;
+                            if result
+                                .as_ref()
+                                .ok()
+                                .and_then(|value| value.get("outcome"))
+                                .and_then(serde_json::Value::as_str)
+                                == Some("compacted")
+                            {
+                                if let Some(session) = lifecycle_session.as_ref() {
+                                    if let Some(reason) =
+                                        crate::session::dispatch_session_event_from_cell(
+                                            session,
+                                            rpi_plugin_sdk::EventTag::SessionCompact,
+                                        )
+                                        .await
+                                    {
+                                        tracing::warn!(
+                                            %reason,
+                                            "extension vetoed SessionCompact (advisory)"
+                                        );
+                                    }
+                                }
+                            }
+                            result
                         } else if resume {
-                            rpc_resume_cancellable(&lane_task, cancel_task).await
+                            execution_request
+                                .scope(rpc_resume_cancellable(&lane_task, cancel_task))
+                                .await
                         } else {
-                            rpc_prompt_cancellable(&lane_task, content, cancel_task).await
+                            execution_request
+                                .scope(rpc_prompt_cancellable(&lane_task, content, cancel_task))
+                                .await
                         };
                         execute_timing.finish();
                         let flush_timing = RpcPhaseTiming::start(phase_diagnostics, "event_flush");
-                        if let Some(flush) = flush_events {
-                            let (done, drained) = tokio::sync::oneshot::channel();
-                            if flush.send(done).is_ok() {
-                                let _ = drained.await;
-                            }
-                        }
+                        flush_events.flush().await;
                         flush_timing.finish();
                         let (outcome, aborted, error) = match &result {
                             Ok(value) => {
@@ -1066,6 +1175,10 @@ where
                             .cloned();
                         let settled = serde_json::json!({
                             "type": "agent_settled",
+                            "requestId": id,
+                            "executionId": execution_request.last_execution().map(|e| e.execution_id),
+                            "lane": "main",
+                            "finalText": result.as_ref().ok().and_then(|value| value.get("finalText")),
                             "runId": result.as_ref().ok().and_then(|value| value.get("runId")),
                             "outcome": outcome,
                             "aborted": aborted,
@@ -1086,7 +1199,9 @@ where
                         // it: the independent writer can expose an enqueued event
                         // immediately. The dispatcher still joins this retained task
                         // before starting its successor, preserving output ordering.
-                        mailbox_task.cancel_all();
+                        // Tool/dialog owners close their own requests. A global
+                        // cancel_all here could cancel an autonomous successor's
+                        // question after this operation released its lease.
                         active_task.store(false, std::sync::atomic::Ordering::Release);
                         #[cfg(test)]
                         if let Some(finished) = &_finished {
@@ -1096,6 +1211,7 @@ where
                             RpcPhaseTiming::start(phase_diagnostics, "settled_enqueue");
                         write_line(&out_task, &settled).await;
                         enqueue_timing.finish();
+                        pending_settlement.complete();
                     }),
                     run_cancel.clone(),
                 ));
@@ -1202,7 +1318,7 @@ where
             "queue_message" => rpc_queue_message(&lane, &msg).await,
             "cancel_queued" => rpc_cancel_queued(&lane, &msg).await,
             "clear_queue" => rpc_clear_queue(&lane).await,
-            "navigate" => rpc_navigate(&lane, &msg).await,
+            "navigate" => rpc_navigate(&lane, &msg, extension_session.as_ref()).await,
             "get_available_models" => Ok(rpc_get_available_models(&model_catalog)),
             "get_auth_status" => Ok(rpc_get_auth_status(&model_catalog, oauth_snapshot.as_ref())),
             "get_provider_models" => rpc_get_provider_models(&msg).await,
@@ -1280,9 +1396,9 @@ where
         exit_code = 1;
     }
     let _ = dialog_task.await;
-    if let Some(task) = event_task {
-        let _ = task.await;
-    }
+    drop(execution_observation);
+    drop(execution_observer);
+    let _ = event_task.await;
     // All producers have joined; close the queue and flush every queued line.
     drop(stdout);
     match writer_task.await {
@@ -1431,6 +1547,7 @@ fn rpc_execute_command(
     .unwrap_or_else(|_| Err(format!("command panicked: {name}")))
 }
 
+#[cfg(test)]
 async fn drain_rpc_events(
     out: &RpcWriter,
     events: &mut tokio::sync::broadcast::Receiver<AgentEvent>,
@@ -1609,7 +1726,7 @@ async fn rpc_compact_cancellable(
 
 /// Reduce a compaction result to what a client needs: the verdict, and a line
 /// a transcript can print.
-fn compaction_json(result: &CompactionResult) -> serde_json::Value {
+pub(crate) fn compaction_json(result: &CompactionResult) -> serde_json::Value {
     let mut value = match &result.outcome {
         CompactionOutcome::Completed { leaf_id, entry } => {
             let (tokens_before, retained) = match entry {
@@ -1685,7 +1802,9 @@ async fn rpc_resume_cancellable(
     }
 }
 
-fn rpc_outcome_str(outcome: &HarnessRunOutcome) -> (&'static str, Option<String>, Option<String>) {
+pub(crate) fn rpc_outcome_str(
+    outcome: &HarnessRunOutcome,
+) -> (&'static str, Option<String>, Option<String>) {
     match outcome {
         HarnessRunOutcome::Completed { final_message, .. } => {
             ("completed", Some(assistant_text(final_message)), None)
@@ -2310,6 +2429,7 @@ async fn rpc_clear_queue(lane: &Arc<dyn AgentLane>) -> Result<serde_json::Value,
 async fn rpc_navigate(
     lane: &Arc<dyn AgentLane>,
     msg: &serde_json::Value,
+    extension_session: Option<&crate::session::ExtensionSessionCell>,
 ) -> Result<serde_json::Value, String> {
     let target_id = msg
         .get("targetId")
@@ -2324,12 +2444,32 @@ async fn rpc_navigate(
     {
         return Err("cannot navigate while an operation is active".to_string());
     }
+    if let Some(session) = extension_session {
+        if let Some(reason) = crate::session::dispatch_session_event_from_cell(
+            session,
+            rpi_plugin_sdk::EventTag::SessionBeforeTree,
+        )
+        .await
+        {
+            tracing::warn!(%reason, "extension vetoed SessionBeforeTree (advisory)");
+        }
+    }
     let result = lane
         .navigate_tree(target_id, false, None, None)
         .await
         .map_err(|error| error.to_string())?;
     let (outcome, leaf_id, error) = match result.outcome {
         rpi_harness::agent_harness::NavigationOutcome::Completed { new_leaf_id, .. } => {
+            if let Some(session) = extension_session {
+                if let Some(reason) = crate::session::dispatch_session_event_from_cell(
+                    session,
+                    rpi_plugin_sdk::EventTag::SessionTree,
+                )
+                .await
+                {
+                    tracing::warn!(%reason, "extension vetoed SessionTree (advisory)");
+                }
+            }
             ("completed", new_leaf_id, None)
         }
         rpi_harness::agent_harness::NavigationOutcome::Declined { leaf_id } => {
@@ -4011,17 +4151,45 @@ mod tests {
         RpcOutput,
         tokio::task::JoinHandle<i32>,
     ) {
+        start_test_rpc_with_lifecycle(harness, ui, None)
+    }
+
+    pub(super) fn start_test_rpc_with_lifecycle(
+        harness: AgentHarness,
+        ui: rpi_extensions::UiDialogMailbox,
+        extension_session: Option<crate::session::ExtensionSessionCell>,
+    ) -> (
+        tokio::io::DuplexStream,
+        RpcOutput,
+        tokio::task::JoinHandle<i32>,
+    ) {
+        start_test_rpc_with_execution(harness, ui, extension_session, true)
+    }
+
+    pub(super) fn start_test_rpc_with_execution(
+        harness: AgentHarness,
+        ui: rpi_extensions::UiDialogMailbox,
+        extension_session: Option<crate::session::ExtensionSessionCell>,
+        correlated_execution: bool,
+    ) -> (
+        tokio::io::DuplexStream,
+        RpcOutput,
+        tokio::task::JoinHandle<i32>,
+    ) {
         let (client, input) = tokio::io::duplex(4096);
         let output = RpcOutput::default();
         let captured = output.clone();
         let task = tokio::spawn(async move {
-            rpc_with_io(
+            rpc_with_native_durable_io(
                 &harness,
                 None,
                 vec![],
                 ui,
                 None,
+                extension_session,
                 crate::args::RpcMessageUpdates::default(),
+                false,
+                correlated_execution,
                 tokio::io::BufReader::new(input),
                 captured,
             )
@@ -4142,6 +4310,136 @@ mod tests {
             message["type"] == "agent_settled" && message["outcome"] == "completed"
         }));
         assert!(!ui.is_attached());
+    }
+
+    /// An extension-session cell whose handlers record every session lifecycle
+    /// tag the host dispatches, so RPC tests can assert the actual fan-out.
+    fn lifecycle_probe_session() -> (
+        crate::session::ExtensionSessionCell,
+        Arc<std::sync::Mutex<Vec<rpi_plugin_sdk::EventTag>>>,
+    ) {
+        extern "C" fn record(
+            event: rpi_plugin_sdk::StablePluginEvent,
+            user_data: *mut std::ffi::c_void,
+        ) -> i32 {
+            // SAFETY: `user_data` is the live `Mutex<Vec<EventTag>>` below, kept
+            // alive by the caller for the whole dispatch.
+            let log =
+                unsafe { &*(user_data as *const std::sync::Mutex<Vec<rpi_plugin_sdk::EventTag>>) };
+            log.lock().unwrap().push(event.tag);
+            rpi_plugin_sdk::EVENT_HANDLER_CONTINUE
+        }
+
+        let log: Arc<std::sync::Mutex<Vec<rpi_plugin_sdk::EventTag>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut registry = rpi_extensions::ExtensionRegistry::new();
+        for tag in [
+            rpi_plugin_sdk::EventTag::SessionBeforeTree,
+            rpi_plugin_sdk::EventTag::SessionTree,
+            rpi_plugin_sdk::EventTag::SessionBeforeCompact,
+            rpi_plugin_sdk::EventTag::SessionCompact,
+        ] {
+            registry.register_event_handler(
+                "lifecycle-probe".to_string(),
+                tag,
+                record,
+                Arc::as_ptr(&log) as *mut std::ffi::c_void,
+            );
+        }
+        let session = rpi_extensions::ExtensionSession::from_parts(
+            Arc::new(registry.snapshot()),
+            Arc::new(rpi_extensions::PluginKeepalive::new(Vec::new(), None)),
+            Vec::new(),
+            None,
+        );
+        (Arc::new(std::sync::Mutex::new(session)), Arc::clone(&log))
+    }
+
+    /// The RPC `navigate` command dispatches `SessionBeforeTree` before the lane
+    /// call and `SessionTree` after a completed navigation, through the live
+    /// extension-session cell (so a `/reload`-swapped session is used).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn rpc_navigate_dispatches_session_tree_lifecycle_events() {
+        use tokio::io::AsyncWriteExt;
+
+        let (cell, log) = lifecycle_probe_session();
+        let (harness, _) = rpc_test_harness("unused", 0.0).await;
+        let (mut client, output, task) = start_test_rpc_with_lifecycle(
+            harness,
+            rpi_extensions::UiDialogMailbox::new(),
+            Some(cell),
+        );
+        client
+            .write_all(
+                br#"{"type":"append_entry","id":1,"customType":"lifecycle-probe","data":{"n":1}}
+"#,
+            )
+            .await
+            .unwrap();
+        let committed = output
+            .wait_for(|message| {
+                message["type"] == "session_entry_committed"
+                    && message["customType"] == "lifecycle-probe"
+            })
+            .await;
+        let leaf = committed["entryId"].as_str().unwrap().to_string();
+        assert!(log.lock().unwrap().is_empty());
+
+        client
+            .write_all(
+                format!("{{\"type\":\"navigate\",\"id\":2,\"targetId\":\"{leaf}\"}}\n").as_bytes(),
+            )
+            .await
+            .unwrap();
+        let response = output.wait_for(|message| message["id"] == 2).await;
+        assert_eq!(response["command"], "navigate");
+        assert_eq!(response["status"], "ok", "{response}");
+        assert_eq!(response["data"]["outcome"], "completed", "{response}");
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![
+                rpi_plugin_sdk::EventTag::SessionBeforeTree,
+                rpi_plugin_sdk::EventTag::SessionTree,
+            ]
+        );
+
+        client
+            .write_all(b"{\"type\":\"stop\",\"id\":3}\n")
+            .await
+            .unwrap();
+        assert_eq!(task.await.unwrap(), 0);
+    }
+
+    /// A compact that declines (nothing to compact) still runs the pre-event but
+    /// must not report `SessionCompact`: no branch entry changed.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn rpc_declined_compaction_skips_session_compact() {
+        let (cell, log) = lifecycle_probe_session();
+        let (harness, _) = rpc_test_harness("unused", 0.0).await;
+        let output = RpcOutput::default();
+        let code = rpc_with_io_and_lifecycle(
+            &harness,
+            None,
+            vec![],
+            rpi_extensions::UiDialogMailbox::new(),
+            None,
+            Some(cell),
+            crate::args::RpcMessageUpdates::default(),
+            tokio::io::BufReader::new(&b"{\"type\":\"compact\",\"id\":1}\n"[..]),
+            output.clone(),
+        )
+        .await;
+        assert_eq!(code, 0);
+        let settled = output
+            .messages()
+            .into_iter()
+            .find(|message| message["type"] == "agent_settled")
+            .unwrap();
+        assert_eq!(settled["outcome"], "declined");
+        assert_eq!(
+            *log.lock().unwrap(),
+            vec![rpi_plugin_sdk::EventTag::SessionBeforeCompact]
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

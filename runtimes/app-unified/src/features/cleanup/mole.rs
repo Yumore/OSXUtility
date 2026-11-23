@@ -5,8 +5,8 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const VERSION: &str = "1.69.0";
-const REVISION: &str = "5e44e5a7755cbce2e0d9c782ccbf6a5ddb624235";
+const VERSION: &str = "1.74.0";
+const REVISION: &str = "5ac537f14cc0249ff598e903ae353b952fd375f9";
 const INSTALLER_LIMIT: usize = 8 * 1024 * 1024;
 const OUTPUT_LIMIT: usize = 40_000;
 const PREVIEW_LIMIT: u64 = 4 * 1024 * 1024;

@@ -6522,8 +6522,8 @@ dependencies = [
 
 [[package]]
 name = "rpi-agent"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "async-trait",
  "futures",
@@ -6540,8 +6540,8 @@ dependencies = [
 
 [[package]]
 name = "rpi-ai"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6564,7 +6564,7 @@ dependencies = [
 
 [[package]]
 name = "rpi-cli"
-version = "0.24.0"
+version = "0.27.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6607,8 +6607,8 @@ dependencies = [
 
 [[package]]
 name = "rpi-durable"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "fs2",
  "serde",
@@ -6618,8 +6618,8 @@ dependencies = [
 
 [[package]]
 name = "rpi-extensions"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "async-trait",
  "dirs",
@@ -6639,12 +6639,14 @@ dependencies = [
 
 [[package]]
 name = "rpi-harness"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "fs2",
  "futures",
+ "ring",
  "rpi-agent",
  "rpi-ai",
  "rpi-durable",
@@ -6664,8 +6666,8 @@ dependencies = [
 
 [[package]]
 name = "rpi-plugin-sdk"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "ciborium",
  "libc",
@@ -6676,8 +6678,8 @@ dependencies = [
 
 [[package]]
 name = "rpi-runtime"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "async-trait",
  "indexmap 2.14.2",
@@ -6691,8 +6693,8 @@ dependencies = [
 
 [[package]]
 name = "rpi-telemetry"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "async-trait",
  "serde",
@@ -6702,8 +6704,8 @@ dependencies = [
 
 [[package]]
 name = "rpi-tools"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6739,8 +6741,8 @@ dependencies = [
 
 [[package]]
 name = "rpi-tui"
-version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
+version = "0.27.1"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=10a608e39081437afcf8d6249a316859d1e020a3#10a608e39081437afcf8d6249a316859d1e020a3"
 dependencies = [
  "base64 0.22.1",
  "crossterm",

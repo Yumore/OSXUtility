@@ -1,12 +1,13 @@
 # pi-rust 全功能接入需求
 
-日期：2026-11-21
+日期：2026-11-23
 
 ## 来源与接入约束
 
 - 上游：<https://github.com/bigfish1913/pi-rust>
-- 固定版本：`668d7d7b570954715f7781bf22e005ad83d51b2e`（上游 `main` 于 2026-11-15 核实）
-- Cargo 版本：`0.24.0`；Rust edition 2021；上游最低 Rust 版本 1.88
+- 当前固定版本：`10a608e39081437afcf8d6249a316859d1e020a3`（`v0.27.1`，2026-11-23 核实）
+- Cargo 版本：`0.27.1`；Rust edition 2021；上游最低 Rust 版本 1.88
+- 2026-11-23 同步：11 个上游 crate 与本地 `rpi-cli` 源码升级到该 revision；保留宿主扩展诊断注入 API。`cargo check --offline -p app-agent` 与 `cargo check --locked --offline -p app-unified` 通过；未运行测试或启动 GUI。此前各功能条目中出现的 `0.24.0` revision 是对应迁移/行为核对时的历史基线，不代表当前 Cargo 锁定版本。
 - 许可证：MIT。上游 `LICENSE` 与 `NOTICE` 随本工程保留于 `LICENSES/third-party/`。
 - 允许更新上游 pin，但每次更新须核实 API、许可证、变更和三端构建影响。
 - 依赖解析兼容项：pi-rust 精确固定 `globset 0.4.15`；本工程 YARA-X 路径原先解析到 `ignore 0.4.34`，其 globset 约束无法与该 pin 共存。当前将 `ignore` 收敛到 pi-rust 上游 lockfile 使用的 `0.4.23`，须随构建和安全更新复核。

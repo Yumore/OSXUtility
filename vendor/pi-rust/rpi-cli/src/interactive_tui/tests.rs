@@ -6,6 +6,8 @@ mod autocomplete_flicker;
 mod clipboard_persistence;
 mod context_panel;
 mod enter_completion;
+mod entry_rendering;
+mod extension_arguments;
 mod native_durable;
 mod session_regressions;
 mod skill_commands;
@@ -1382,17 +1384,22 @@ fn test_layout_renders_welcome_message() {
         StackChild::Entry(StackEntry::new(footer)),
     ]);
 
-    // The 32-row logo and welcome hints need a taller viewport.
+    // The badge and welcome hints need a taller viewport.
     let frame = rpi_tui::render_layout_frame(Arc::new(root), 80, 48);
 
     let all: String = frame.lines.join("\n");
+    let logo_rows = all
+        .lines()
+        .take(crate::brand::render::ROWS)
+        .filter(|l| !l.trim().is_empty())
+        .count();
     assert!(
-        all.contains("=#####+"),
-        "Welcome logo not found. Rendered: {}",
+        logo_rows >= 8,
+        "Welcome logo not found (only {logo_rows} inked rows). Rendered: {}",
         all
     );
     assert!(
-        all.contains("Type your message"),
+        all.contains("Enter send · Shift+Enter newline"),
         "Help text not found. Rendered: {}",
         all
     );
@@ -1495,10 +1502,17 @@ fn welcome_header_renders_the_brand_mark() {
     let lines: Vec<String> = chat.render(80).iter().map(|l| strip_ansi(l)).collect();
     let all = lines.join("\n");
 
-    // The fixed-width ASCII logo is rendered with single-cell characters.
+    // The fixed-width lockup is rendered with single-cell half blocks and spans
+    // the first rows of the welcome header.
+    let logo: Vec<&String> = lines.iter().take(crate::brand::render::ROWS).collect();
     assert!(
-        lines.iter().any(|l| l.contains("=#####+")),
+        logo.iter().filter(|l| !l.trim().is_empty()).count() >= 8,
         "brand logo missing: {all}"
+    );
+    assert!(
+        logo.iter()
+            .any(|l| l.contains('█') || l.contains('▀') || l.contains('▄')),
+        "brand logo has no solid ink: {all}"
     );
     assert!(
         all.contains("interactive TUI"),

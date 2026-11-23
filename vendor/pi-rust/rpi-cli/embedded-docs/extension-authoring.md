@@ -140,6 +140,28 @@ rpi_plugin_sdk::export_plugin!(|api| {
 返回结构化错误，不会进入分发。runtime action 使用 SDK 的 `RuntimeActionId`
 定义（含 `GetCliFlag`、`UiDialog`），不要自行假定数字范围。
 
+### 不写 unsafe 也能写插件
+
+ABI 里的字符串与步骤返回都是裸指针，SDK 因此提供了一组宏把这些契约收在自己这一侧。
+工具、命令、事件、渲染器和 runtime action 的插件代码可以用它们整体开成
+`#![deny(unsafe_code)]`：
+
+| 形状 | 宏 |
+| --- | --- |
+| 事件回调 | `event_handler!`（`EventView`，访问器返回自有字符串） |
+| 命令 / 提示 / 资源发现回调 | `string_handler!`（`&str` 输入 + `&mut Output`） |
+| 工具 `execute` | `execute_handler!`（借用 call id，`OwnedString` 参数自动回收） |
+| 调用 runtime action | `call_action!(api, id, args)` → `(rc, body)` |
+| 读 ABI 字符串（不释放） | `stb_text!(value)`（`StbString` / `StbStringRef` 都可） |
+| 读并回收 ABI 字符串 | `stb_take!(value, free)` |
+| 回收工具步骤结果 | `take_step!(result)` / `take_step_with!(result, free)` |
+
+它们不改 C ABI，只是把 `unsafe` 收敛到 SDK 内部。仍需自己写 `unsafe` 的只有三种：
+手写 trampoline；`ProviderRequestFn` / `ProviderStreamRequestFn`（读请求、写 `out`，见
+`examples/plugin-stub/src/lib.rs`）；以及需要每次调用堆分配状态的工具 handle
+（`Box::into_raw` / `from_raw`）。`crates/rpi-plugin-sdk/tests/safe_macros.rs` 在
+`#![deny(unsafe_code)]` 下覆盖了宏能覆盖的路径。
+
 ### 独立子任务
 
 `GetExecutionContext`（23）返回当前模型身份、thinking、活动工具、cwd 和会话 ID，
@@ -244,6 +266,65 @@ if let Some(register_prompt) = api.register_tool_prompt {
   旧插件仍可加载；旧宿主槽位为 `None` 时跳过元数据注册，不能因此跳过工具注册。
 - 自定义 `SYSTEM.md` / `--system-prompt` 仍替换默认提示词；上述自动贡献只用于默认提示词。
 
+### 输入框草稿与补全（与 Pi 一致）
+
+Pi 通过 `ui.getEditorText()` 读取草稿、通过 `ui.addAutocompleteProvider()` 和
+`RegisteredCommand.getArgumentCompletions` 贡献候选。rpi 提供等价的三条通道。
+
+**读草稿：`GetEditorText`（32）**。`{}` → `{"text": "...", "cursor": N}`，
+`cursor` 是 `text` 内的字节偏移。永不报错：RPC/print/无界面宿主返回 `{"text":"", "cursor":0}`，
+插件应据此退化，而不是把空草稿当成失败。TUI 每个 tick 发布一次草稿（含仅移动光标），
+所以「调用时现在的草稿」是准确的；不要用 `EditorChange` 事件攒本地副本——
+该事件的 payload 只有 `{"chars","empty","source"}`，按设计不携带文本。
+
+**草稿候选：`api.register_autocomplete_provider`。**
+
+```rust
+use rpi_plugin_sdk::{AutocompleteProviderFn, StbString, StbStringRef, StbStringRef as Ref};
+
+extern "C" fn suggest(query: Ref, out: *mut StbString, _ud: *mut c_void) -> i32 {
+    let query = unsafe { query.as_str() };           // {"text","cursor","line","linePrefix"}
+    if !query.contains('#') { return 1; }            // 1 = 没有意见，回落内置 provider
+    unsafe { *out = StbString::from_string(
+        r##"{"items":[{"text":"#Budget.xlsx","label":"Budget.xlsx","description":"Excel","insertSpace":false}]}"##.into()) };
+    0
+}
+// 注册期：
+let _ = rpi_plugin_sdk::register_autocomplete_provider(&api, suggest, api.user_data);
+```
+
+- 查询信封：`text`（整段草稿）、`cursor`（字节偏移）、`line`（当前行）、`linePrefix`（该行光标前文本）。
+- 返回 `0` + `{"items":[...]}`；返回 `1`、空 `items` 或非法 JSON 都表示「没有意见」，
+  宿主继续问下一个插件，最后回落内置的 file/slash provider。任何非 0 返回值都不算错误。
+- 候选字段：`text`（插入文本，必填；兼容 `insertText`）、`label`、`description`、
+  `insertSpace`（默认 `true`；`#文档` 这类插入应为 `false`）、`isDirectory`（仅显示用）。
+  单次最多取 50 条。
+- `out` 是**插件**所有，宿主用注册时传入的 `plugin_free_string` 回收（与工具结果同一约定）。
+- 插件 provider 排在宿主内置 provider **之前**，所以它赢的是自己认得的那一段；
+  别的输入交给内置补全。
+
+**命令参数候选：`api.register_command_completions`。**
+
+```rust
+extern "C" fn office_args(args: Ref, out: *mut StbString, _ud: *mut c_void) -> i32 {
+    let args = unsafe { args.as_str() };             // {"argumentPrefix":"con"}
+    let _ = args;
+    unsafe { *out = StbString::from_string(
+        r#"{"items":[{"text":"connect","description":"Connect the bridge"}]}"#.into()) };
+    0
+}
+// 必须先注册命令，再挂补全：
+let rc = rpi_plugin_sdk::register_command_completions(&api, "office", office_args, api.user_data);
+```
+
+- `argumentPrefix` 是命令名与首个空格之后的全部文本（`/office con` → `"con"`）。
+- 返回 `0` 成功、`1` 该命令不属于本插件（或未注册）、`-1` 不在注册期/旧宿主无该槽位。
+- 同一次 Tab 里宿主先问命令参数（`/office con`），再问草稿 provider，最后才是内置 provider；
+  没有补全的命令保持原行为，`/office` 仍能按命令名补全。
+
+两个槽位都追加在 vtable 尾部，不改 ABI 版本：旧宿主给 `None` 时跳过即可，不能因此中止注册。
+补全在 TUI 线程调用，插件必须线程安全、快速返回（它是每帧询问的），不要在 handler 里阻塞等待网络。
+
 ## 4. 工具生命周期：execute → poll → cancel → destroy
 
 工具导出四个 `extern "C"` 函数，宿主按固定协议驱动：
@@ -298,7 +379,10 @@ if let Some(register_prompt) = api.register_tool_prompt {
 通过 `api.register_event_handler` 按 `EventTag`（36 类）订阅：
 
 - **会话生命周期**：`SessionStart`、`SessionBeforeSwitch`、`SessionBeforeFork`、
-  `SessionBeforeCompact`、`SessionCompact`、`SessionShutdown` 等。
+  `SessionBeforeCompact`、`SessionCompact`、`SessionBeforeTree`、`SessionTree`、
+  `SessionShutdown` 等。这些标签在 rpi 里都不带 payload（`data_text()` 为空串），
+  能用它们判断“分支变了”，但拿不到是新建、fork 还是导航。
+  `SessionTree`/`SessionCompact` 只在分支真的变了之后才发。
 - **Agent 循环**：`BeforeAgentStart`、`AgentStart`、`AgentEnd`、`AgentSettled`、
   `TurnStart`、`TurnEnd`、`MessageStart`/`MessageUpdate`/`MessageEnd`、
   `ToolExecutionStart`/`Update`/`End`、`ToolCall`、`ToolResult`、`UserBash`、`Input`。
@@ -366,9 +450,9 @@ extern "C" fn on_before_agent_start(
 ### 改写工具结果
 
 `rpi_plugin_sdk::register_tool_result(api, handler, user_data)` 注册工具结果变换器，
-对应 pi 的 `tool_result` handler 返回 `content` / `details`。工具成功返回后、结果进入
-会话之前，宿主把 `{"toolCallId", "toolName", "input", "content", "details"}` 交给
-handler（`content` 与插件工具返回值同形：`text` 块和带 base64 `data`、`mimeType` 的
+对应 pi 的 `tool_result` handler 返回 `content` / `details`。工具调用结束后（成功或失败，
+包括参数校验失败、找不到工具等在执行前产生的错误）、结果进入会话之前，宿主把 `{"toolCallId", "toolName", "input", "content", "details", "isError"}`
+交给 handler（`content` 与插件工具返回值同形：`text` 块和带 base64 `data`、`mimeType` 的
 `image` 块）；handler 在 `out` 里只写要替换的字段，例如把截图重新编码后返回新的
 `content`：
 
@@ -392,10 +476,19 @@ extern "C" fn on_tool_result(
 
 - **按注册顺序串联**，后一个 handler 看到前一个的结果；返回非零或 panic 时保持原样，
   fan-out 继续。
-- **只改返回的字段。** `terminate`、usage 等仍是工具自己的；失败的调用不经过变换器。
+- **只改返回的字段。** `terminate`、usage 等仍是工具自己的；变换器不改变调用是否失败。
+- **失败的结果也会经过变换器**（`"isError": true`），例如 bash 非零退出时的命令输出。
+  被 `ToolCall` handler 否决（`EVENT_HANDLER_ABORT`）的调用，其宿主原因文本也以
+  `isError: true`、`details: {"blocked": true}` 交给变换器；返回结果中第一个非空 `text`
+  块会成为模型看到的原因，否决插件借此说明为什么拦截。
+- **变换器无法运行时宿主不放行原结果**（例如阻塞线程意外 panic，或 `/reload` 在派生前
+  使快照失效），改为一条 “tool result withheld” 错误文本，因为插件可能依赖变换器去掉
+  不该给模型看的内容。
 - **在阻塞线程上运行**，重新编码图片这类慢活不会卡住运行时；结果按变换后的样子写进
   会话，以后每轮原样重发，提示词缓存不受影响。
-- 没有插件注册时宿主不包装任何工具。旧宿主的 `struct_size` 够不到这个槽，
+- 宿主在 agent 循环的 `after_tool_call` 钩子中按调用读取当前会话，所以 `/reload` 后新加的
+  变换器立即生效，子 harness 也继承；没有变换器时直接跳过。已记录的调用沿用原有结果，
+  不重复执行工具或钩子；被否决的调用也只交给变换器一次。旧宿主的 `struct_size` 够不到这个槽，
   `register_tool_result` 返回 `-1`。
 
 ### Provider 与渲染器
@@ -405,6 +498,48 @@ extern "C" fn on_tool_result(
 `api.register_provider` 注入自定义 LLM Provider（`provider_id`/`base_url`/
 `api_style` + `request_fn`）。`register_message_renderer`/`register_markdown_transformer`/
 `register_entry_renderer` 注册消息渲染能力。这些槽位都可能为 `None`，使用前必须检测。
+
+渲染器的 JSON 契约是：markdown transformer 接收并返回 `{"markdown":"..."}`；message
+renderer 接收消息或自定义消息 envelope（例如
+`{"customType":"token-usage","usage":{...}}`）；entry renderer 接收
+`{"customType":"...","data":...}`。message/entry renderer 返回
+`{"text":"...","markdown":true|false}` 或 `{"lines":["..."]}`。输出是一个
+transcript 行/组件，不是任意组件树；`out` 由插件分配并由宿主通过注册时提供的
+`plugin_free_string` 回收。
+
+渲染器**只在交互式 TUI 中调用**：`--mode rpc` 和 `-p` 不调用任何渲染器，渲染结果也不进入
+事件流，所以远程客户端要自己渲染 transcript。会话建立时 stderr 上的
+`renderers: N markdown-transform, N message-render, N entry-render (active)` 只报告
+注册数量，不代表当前模式会用到它们。
+
+三个槽位的合并语义不同，不要混用：
+
+- `register_message_renderer` / `register_entry_renderer`：按注册顺序逐个尝试，
+  **第一个返回 `rc == 0` 且 JSON 可解析的响应胜出**，其余不再调用；返回非 0 或响应不可
+  解析表示「这个类型我不处理」，宿主继续问下一个 renderer。所以「不处理」要用非 0 返回码
+  表达，返回空对象不算弃权。
+- `register_markdown_transformer`：**链式**，每个 transformer 的输出是下一个的输入，最后
+  一个的输出交给 Markdown 渲染。返回非 0 或 panic 会**终止整条链**并保留当前文本；响应里
+  没有字符串 `markdown` 字段时只跳过这一个 transformer，链继续。
+
+其余固定行为：
+
+- entry renderer 的 `data` 可能为 `null`（自定义条目没带 `data` 时），不要假定它是对象。
+- TUI 在调用 entry renderer **之前**就跳过 `plan-mode`、`todo`、`todo-state`，为这三个
+  type 注册渲染器不会被调用。
+- `{"lines":[…]}` 会以 `\n` 拼成**一个**纯文本行，不是每行一个组件；需要多行时自己在
+  `text` 里带换行。
+- entry renderer 可返回 `rc == 0` 与 `{"display":false}`，明确表示「已处理但隐藏」：
+  不添加组件或空行，不执行原始条目兜底，也不再询问后续 renderer。仅布尔值 `false`
+  生效，且优先于 `text`/`lines`；缺省、`true`、字符串 `"false"`、`null` 等保持旧行为。
+  非 0 返回码仍是「不处理」，不能用来隐藏。此字段仅适用于 entry renderer，不改变
+  message renderer、Markdown transformer、持久化或模型上下文。旧宿主可能忽略该字段
+  并显示兜底文本；插件未加载时也维持原有兜底。该能力不新增实时 entry 事件。
+- message renderer 的响应既没有 `text` 也没有 `lines` 时，TUI 降级显示 `[customType]`；
+  entry renderer 除显式 `display:false` 外，响应缺这两个字段时改由宿主自己的条目文案显示。
+- message renderer 除渲染自定义消息外，还会以
+  `{"customType":"token-usage","usage":{...}}` 被调用一次以生成用量文本，因此要能容忍这个
+  payload（没有匹配的 type 时返回非 0）。
 
 `api.register_streaming_provider` 注入**流式** Provider。注册时同样提供 provider ID、
 端点、API style 和字符串释放回调；流式 request fn 另有逐块回调 `emit`、
@@ -651,7 +786,7 @@ Linux/macOS 使用冒号分隔。命令行和环境变量适合本机开发、CI
 provider ID、目录与凭据继续独立。单 provider 教学样例才使用 `export_provider!`。
 
 完整规范：[Provider 接入规范](https://github.com/bigfish1913/pi-rust/blob/feature-stream-porider/docs/extensions/provider-integration.md)。创建推理扩展时优先复制
-正式 provider package 示例见 [rpi-providers](https://github.com/pi-rust/rpi-package/tree/feature-1014/packages/rpi-providers)，通用工具扩展再使用 `plugin-stub`。当前接入约定如下。
+正式 provider package 示例见 [rpi-providers](https://github.com/pi-rust/rpi-extension/tree/main/packages/rpi-providers)，通用工具扩展再使用 `plugin-stub`。当前接入约定如下。
 
 ### 方式与目录
 
@@ -717,13 +852,13 @@ OAuth 供应商流程另外通过 `register_oauth_provider` 接入，宿主负�
 UTF-8 跨块、usage、唯一终态、响应未结束时取消与 HTTP 401；认证隔离、端点 / 请求头
 覆盖、公开目录无认证头、命令与重载也要验证。工具和 OAuth 只声明已完成验证的能力。
 真实 API 测试默认 ignored，显式运行时从环境注入 key 并限制超时、重试和用量。
-正式统一包位于独立的 [rpi-package 项目](https://github.com/pi-rust/rpi-package/tree/feature-1014/packages/rpi-providers)，
+正式统一包位于独立的 [rpi-extension 项目](https://github.com/pi-rust/rpi-extension/tree/main/packages/rpi-providers)，
 保留 `deepseek` ID，声明 `DEEPSEEK_API_KEY`，并通过 `requiresReasoningContent` 支持工具续轮。
 
-在 rpi-package 仓库运行正式 package 的离线验证：
+在 rpi-extension 仓库运行正式 package 的离线验证：
 
 ```sh
-cd /path/to/rpi-package
+cd /path/to/rpi-extension
 cargo build -p rpi-providers
 cargo test -p rpi-providers --test streaming
 cargo test -p rpi-providers --test host
