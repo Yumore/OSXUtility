@@ -4,7 +4,7 @@
 Remove only first-party non-Rust implementation files proven to be retired after Rust migration, while preserving runtime assets, build tools, platform resources, documentation, and vendored upstream sources still needed by the project.
 
 ## Next Step
-Independently review the staged scope and remaining historical references, then commit and verify the requested remote update.
+No further work is pending; the reviewed cleanup is committed, pushed, and verified on `origin/main`.
 
 ## Current Phase
 Phase 5
@@ -34,8 +34,8 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Independently review removals for build/runtime dependencies and unrelated changes.
-- [ ] Commit only the cleanup changes and verify push state.
-- **Status:** in_progress
+- [x] Commit only the cleanup changes and verify push state.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
