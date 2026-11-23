@@ -146,6 +146,16 @@ Git LFS must be installed before cloning so the Windows and cross-compilation ru
 
 ### Build Release Package
 
+Use the shell entry point to select a release platform, or omit the argument to detect the current operating system:
+
+```bash
+scripts/build-release.sh                 # detect the current operating system
+scripts/build-release.sh macos           # or linux / windows
+# Equivalent: scripts/build-release.sh --platform linux
+```
+
+macOS builds and assembles a local `.app`; Linux builds the Cargo release binary and packages it as a `.tar.gz`; Windows runs the existing `BuildRust.ps1 -Action Release` workflow when invoked on Windows. A Windows cross-build from macOS/Linux requires the x86_64 MinGW linker and `windres`, and emits Cargo binaries without Windows release staging. Linux cross-builds require the Rust target and linker for the selected host architecture. macOS app packaging requires a macOS host.
+
 Build the Rust macOS app and Finder extension, then assemble the `.app` bundle:
 
 ```bash
