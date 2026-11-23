@@ -1,4 +1,4 @@
-# 已迁移旧语言源码清理记录（更新至 2026-11-19）
+# 已迁移旧语言源码清理记录（更新至 2026-11-23）
 
 日期：2026-11-19（更新）
 
@@ -437,3 +437,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 - The pi-rust dequeue behavior was added to existing Rust modules. No non-Rust source was removed or rewritten in this batch; full legacy reachability and parity review remain open.
 - Count-only queue summaries and full dequeue payloads use separate event shapes, and restored images remain available in the draft even when the standard attachment cap is exceeded. See documents/planning/2026-11-20-rust-migration-batch-84-pi-dequeue/.
+
+## 2026-11-23 非 Rust 旧模块清理
+
+- 删除已退出当前产品路径的 `scripts/modules/PowerShellRuntime.psm1`、`ReleasePackage.psm1` 和 `ReportWriter.psm1`，并从根目录 `Sha256Sums.txt` 删除对应的三条旧文件摘要。
+- `PowerShellRuntime.psm1` 只有归档脚本引用，当前 Windows Rust 发布包不带 `scripts/` 或随包 PowerShell。旧 `ReleasePackage.psm1` 已由 Rust `ReleasePackageService` 与 Rust release orchestration 取代；旧 `ReportWriter.psm1` 无活跃调用，当前 Rust 报告实现负责数据递归脱敏。
+- 保留 `HostsUpdate.psm1`（旧自定义来源兼容性范围未确定）、`SoftwareUpdateStore.psm1`（Windows 策略行为仍有差异）、`YaraXScan.psm1`（目标平台扫描对等性未完整复核）、测试调用的模块、构建/兼容脚本、第三方上游源码及平台运行资源。此清理不代表全工程 Rust 迁移完成。
+- 验证限定为引用与发行 allowlist 静态复核、checksum 清单结构和 diff 检查；未运行测试或 Windows/Linux 构建。

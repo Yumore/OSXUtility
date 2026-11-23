@@ -1,4 +1,4 @@
-# 2026-11-21 Rust 跨平台整合 OSXUtility 与 AntiDefender
+# 2026-11-23 Rust 跨平台整合 OSXUtility 与 AntiDefender
 
 ## 目标
 
@@ -2126,3 +2126,9 @@ Material `/provider` 现支持精确 Provider ID、唯一大小写不敏感 ID�
 扩展 loader warning/unsupported 诊断已通过 `prepare_extensions_with_diagnostics` 接入 app 启动、fork 与 reload 路径。诊断最多保留 32 条、每条 512 字符；Material 聊天提供可关闭的诊断卡。应用没有绕过上游的扩展生命周期、资源预检或 ActionBridge。
 
 可选 SQLite durable session journal、逐扩展归属及完整 callback 诊断仍未接入；SQLite writer 与 JSONL transcript store 仍需完整定义双写、恢复和保留策略。上游 `rpi-server` 仍由独立 `rpi-package` 扩展提供，本工程不另造协议服务端。
+
+## 2026-11-23 已退役 PowerShell 模块清理
+
+删除三个已不在当前产品构建/运行路径中的第一方 PowerShell 模块：`scripts/modules/PowerShellRuntime.psm1`、`ReleasePackage.psm1`、`ReportWriter.psm1`。Rust Windows release staging/validation 已由 `app-cli` 和 `app-integration::ReleasePackageService` 负责，运行报告由 Rust 路径生成和脱敏；当前发布 allowlist 不带 PowerShell module 源码。根目录 `Sha256Sums.txt` 同步删除对应三条历史文件摘要。
+
+其余非 Rust 文件不按扩展名统一删除：第三方 Win11Debloat、Cleaner Plus、Kudu 与 pi-rust 来源、平台配置/注册表/YARA 数据、运行时 DLL/EXE、许可文本、构建和兼容入口仍有数据、来源、运行或打包职责。`HostsUpdate.psm1` 的自定义来源兼容性、`SoftwareUpdateStore.psm1` 的 Windows 策略差异和 `YaraXScan.psm1` 的平台行为对等仍未闭环，因此保留。此次清理只退役已审计模块，不代表整体迁移完成；验证不包含测试、Windows/Linux 构建或 UI 实机运行。
