@@ -3,6 +3,9 @@ use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, Text
 mod theme_preference;
 pub use theme_preference::ThemePreference;
 
+/// Shared minimum height for buttons, single-line text fields, and other primary controls.
+pub const CONTROL_HEIGHT: f32 = 40.0;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ThemeMode {
     Light,
@@ -105,6 +108,7 @@ fn apply_theme_mode(context: &egui::Context, mode: ThemeMode) {
     context.style_mut_of(theme, |style| {
         style.spacing.item_spacing = egui::vec2(12.0, 10.0);
         style.spacing.button_padding = egui::vec2(14.0, 8.0);
+        style.spacing.interact_size.y = CONTROL_HEIGHT;
         style.spacing.window_margin = egui::Margin::same(20);
         style.text_styles.insert(
             TextStyle::Heading,
@@ -146,6 +150,7 @@ pub fn apply_content_spacing(ui: &mut egui::Ui) {
     let spacing = ui.spacing_mut();
     spacing.item_spacing = egui::vec2(12.0, 10.0);
     spacing.button_padding = egui::vec2(14.0, 8.0);
+    spacing.interact_size.y = CONTROL_HEIGHT;
 }
 
 pub fn success() -> Color32 {

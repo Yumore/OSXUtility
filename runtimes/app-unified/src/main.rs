@@ -9208,47 +9208,6 @@ impl eframe::App for UnifiedApp {
         self.maybe_start_scheduled_beaglex_scan();
         let colors = palette(self.theme);
         let previous_preferences = self.preferences.clone();
-        egui::TopBottomPanel::top("top_bar")
-            .frame(
-                egui::Frame::new()
-                    .fill(colors.surface_container)
-                    .inner_margin(egui::Margin::symmetric(20, 12)),
-            )
-            .show(context, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("OSXUtility")
-                            .size(21.0)
-                            .strong()
-                            .color(colors.primary),
-                    );
-                    ui.separator();
-                    ui.label(language::text(
-                        self.preferences.language,
-                        "material_workspace",
-                    ));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let preferences_language = self.preferences.language;
-                        if ui
-                            .button(language::text(preferences_language, "preferences_nav"))
-                            .clicked()
-                        {
-                            self.page = Page::Preferences;
-                        }
-                        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-                        let tray_error = self.application_tray_error.as_deref();
-                        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-                        let tray_error: Option<&str> = None;
-                        if let Some(error) = self.preferences_error.as_deref().or(tray_error) {
-                            ui.colored_label(
-                                app_material::warning(),
-                                language::text(preferences_language, "preferences_unavailable"),
-                            )
-                            .on_hover_text(error);
-                        }
-                    });
-                });
-            });
         #[cfg(windows)]
         self.legacy_ccleaner_config_migration_panel
             .show(context, self.preferences.language);
@@ -9273,12 +9232,25 @@ impl eframe::App for UnifiedApp {
             .show(context, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.add_space(12.0);
+                    let language = self.preferences.language;
                     ui.label(
-                        RichText::new(language::text(self.preferences.language, "workspace"))
+                        RichText::new(language::text(language, "workspace"))
                             .small()
                             .strong()
                             .color(colors.text_secondary),
                     );
+                    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+                    let tray_error = self.application_tray_error.as_deref();
+                    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+                    let tray_error: Option<&str> = None;
+                    if let Some(error) = self.preferences_error.as_deref().or(tray_error) {
+                        ui.label(
+                            RichText::new(language::text(language, "preferences_unavailable"))
+                                .small()
+                                .color(app_material::warning()),
+                        )
+                        .on_hover_text(error);
+                    }
                     ui.add_space(10.0);
                     navigation_item(
                         ui,
