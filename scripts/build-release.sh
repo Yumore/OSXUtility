@@ -62,6 +62,18 @@ case "$host_system" in
         ;;
 esac
 
+# Use a command-line source override on Linux to bypass stale user-level git indexes.
+run_cargo() {
+    if [[ "$host_platform" == "linux" ]]; then
+        command cargo \
+            --config 'source.crates-io.replace-with="cernet-mirror"' \
+            --config 'source.cernet-mirror.registry="sparse+https://mirrors.cernet.edu.cn/crates.io-index/"' \
+            "$@"
+    else
+        command cargo "$@"
+    fi
+}
+
 if [[ -z "$requested_platform" ]]; then
     platform="$host_platform"
 else
@@ -112,9 +124,9 @@ case "$platform" in
 
         mkdir -p "$dist_dir"
         app_bundle="${dist_dir}/OSXUtility-Unified-Local-${mac_arch}-${build_stamp}-$$.app"
-        cargo build --locked --release --jobs "$jobs" \
+        run_cargo build --locked --release --jobs "$jobs" \
             -p app-unified -p finder-uninstall-extension
-        cargo run --locked --release --jobs "$jobs" \
+        run_cargo run --locked --release --jobs "$jobs" \
             -p app-macos-packager --bin package-unified-macos -- \
             "${repo_root}/target/release/osxutility-unified" \
             "$app_bundle" \
@@ -139,7 +151,7 @@ case "$platform" in
 
         mkdir -p "$dist_dir"
         archive="${dist_dir}/OSXUtility-Unified-Local-${package_arch}-${build_stamp}-$$.tar.gz"
-        cargo run --locked --release --jobs "$jobs" \
+        run_cargo run --locked --release --jobs "$jobs" \
             -p app-linux-packager --bin package-unified-linux -- \
             --build "$archive" --target "$linux_target"
         printf 'Built Linux archive: %s\n' "$archive"
@@ -181,7 +193,7 @@ case "$platform" in
 
             export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$linker"
             export WINDRES="$windres"
-            cargo build --locked --release --jobs "$jobs" \
+            run_cargo build --locked --release --jobs "$jobs" \
                 --target "$windows_target" -p app-unified -p app-cli --bins
             target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
             printf 'Built Windows Cargo binaries under: %s/%s/release\n' \
