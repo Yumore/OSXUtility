@@ -62,12 +62,13 @@ case "$host_system" in
         ;;
 esac
 
-# Use a command-line source override on Linux to bypass stale user-level git indexes.
+# Keep Linux builds on the CERNET sparse index and use system Git transport settings.
 run_cargo() {
     if [[ "$host_platform" == "linux" ]]; then
         command cargo \
             --config 'source.crates-io.replace-with="cernet-mirror"' \
             --config 'source.cernet-mirror.registry="sparse+https://mirrors.cernet.edu.cn/crates.io-index/"' \
+            --config 'net.git-fetch-with-cli=true' \
             "$@"
     else
         command cargo "$@"
