@@ -81,12 +81,18 @@ if ($headerBytesRead -ne 2 -or $installerHeader[0] -ne 0x4D -or $installerHeader
 }
 
 $expectedToolchain = 'stable-x86_64-pc-windows-gnu'
+$previousHttpProxy = [Environment]::GetEnvironmentVariable('http_proxy', 'Process')
+$previousHttpsProxy = [Environment]::GetEnvironmentVariable('https_proxy', 'Process')
 try {
+    $env:http_proxy = $proxy
+    $env:https_proxy = $proxy
     $ErrorActionPreference = 'Continue'
     & $installer -y --no-modify-path --profile minimal --component rustfmt,clippy --default-toolchain $expectedToolchain
     $installExitCode = $LASTEXITCODE
 }
 finally {
+    [Environment]::SetEnvironmentVariable('http_proxy', $previousHttpProxy, 'Process')
+    [Environment]::SetEnvironmentVariable('https_proxy', $previousHttpsProxy, 'Process')
     $ErrorActionPreference = $nativeErrorActionPreference
 }
 if ($installExitCode -ne 0) {
@@ -116,6 +122,37 @@ $expectedToolchainInstalled = @(
 ).Count -gt 0
 if (-not $expectedToolchainInstalled) {
     throw "未发现预期工具链 $expectedToolchain。请检查 Rustup 镜像配置后重试。"
+}
+
+try {
+    $ErrorActionPreference = 'Continue'
+    $installedComponents = @(& $rustup component list --installed --toolchain $expectedToolchain 2>&1)
+    $componentListExitCode = $LASTEXITCODE
+}
+finally {
+    $ErrorActionPreference = $nativeErrorActionPreference
+}
+if ($componentListExitCode -ne 0) {
+    throw "rustup.exe 已生成，但读取已安装组件列表失败，退出码：$componentListExitCode。"
+}
+$rustDocsInstalled = @(
+    $installedComponents | Where-Object {
+        "$_" -match '^\s*rust-docs(?:-\S+)?(?:\s|$)'
+    }
+).Count -gt 0
+if ($rustDocsInstalled) {
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $rustup component remove rust-docs --toolchain $expectedToolchain
+        $removeRustDocsExitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $nativeErrorActionPreference
+    }
+    if ($removeRustDocsExitCode -ne 0) {
+        throw "移除工具链 rust-docs 组件失败，退出码：$removeRustDocsExitCode。"
+    }
+    Write-Host '已移除 rust-docs 组件，避免后续更新重复下载。'
 }
 
 Write-Host "Rustup 已安装：$rustup"
