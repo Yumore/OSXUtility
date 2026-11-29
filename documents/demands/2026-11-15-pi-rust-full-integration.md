@@ -1,13 +1,13 @@
 # pi-rust 全功能接入需求
 
-日期：2026-11-23
+日期：2026-11-29
 
 ## 来源与接入约束
 
 - 上游：<https://github.com/bigfish1913/pi-rust>
-- 当前固定版本：`10a608e39081437afcf8d6249a316859d1e020a3`（`v0.27.1`，2026-11-23 核实）
-- Cargo 版本：`0.27.1`；Rust edition 2021；上游最低 Rust 版本 1.88
-- 2026-11-23 同步：11 个上游 crate 与本地 `rpi-cli` 源码升级到该 revision；保留宿主扩展诊断注入 API。`cargo check --offline -p app-agent` 与 `cargo check --locked --offline -p app-unified` 通过；未运行测试或启动 GUI。此前各功能条目中出现的 `0.24.0` revision 是对应迁移/行为核对时的历史基线，不代表当前 Cargo 锁定版本。
+- 当前固定版本为 `v0.33.0`（`77d6bc3a551bcc14506c7904e4f447ca357d797f`）。Rust edition 2021，上游最低 Rust 版本 1.88。
+- 2026-11-29 更新了 11 个上游 crate 和本地 `rpi-cli`。Material 会话启动和分支沿用当前用户的 AgentHome。扩展诊断回调与新版清理跟踪同时保留。CLI 宿主登记和生命周期统计共用工作区的 `rusqlite 0.39.0`，读取计数时检查转换范围。macOS 进程枚举使用锁定的 `cc`。早期条目中的旧提交记录各次功能核对的基线。[版本与验证记录](../loggers/2026-11-23-upstream-update-sync.md)
+- Material 快照管理继续复用上游 `rpi resource` 的 JSON v1 参数与结果。远程聊天可追加已保存的助手消息，沿用已完成消息的预览大小限制。
 - 许可证：MIT。上游 `LICENSE` 与 `NOTICE` 随本工程保留于 `LICENSES/third-party/`。
 - 允许更新上游 pin，但每次更新须核实 API、许可证、变更和三端构建影响。
 - 依赖解析兼容项：pi-rust 精确固定 `globset 0.4.15`；本工程 YARA-X 路径原先解析到 `ignore 0.4.34`，其 globset 约束无法与该 pin 共存。当前将 `ignore` 收敛到 pi-rust 上游 lockfile 使用的 `0.4.23`，须随构建和安全更新复核。

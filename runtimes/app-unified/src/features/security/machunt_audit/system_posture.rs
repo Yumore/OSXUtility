@@ -4,6 +4,40 @@ use std::time::Duration;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(4);
 const MAX_COMMAND_OUTPUT_BYTES: u64 = 256 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ApplicationFirewallState {
+    Disabled,
+    Enabled,
+    BlockAll,
+}
+
+pub(crate) fn read_application_firewall() -> Result<ApplicationFirewallState, &'static str> {
+    let output = run_bounded(
+        "/usr/libexec/ApplicationFirewall/socketfilterfw",
+        &["--getglobalstate"],
+    )?;
+    parse_application_firewall_state(&output)
+        .ok_or("the system command returned an unrecognized status")
+}
+
+fn parse_application_firewall_state(output: &str) -> Option<ApplicationFirewallState> {
+    let output = output.trim().to_ascii_lowercase();
+    // Kudu also recognizes state 2 for blocking all incoming connections.
+    if let Some((_, state)) = output.rsplit_once("state =") {
+        return match state.trim().trim_end_matches(')').trim() {
+            "0" => Some(ApplicationFirewallState::Disabled),
+            "1" => Some(ApplicationFirewallState::Enabled),
+            "2" => Some(ApplicationFirewallState::BlockAll),
+            _ => None,
+        };
+    }
+    match output.trim_end_matches('.') {
+        "firewall is disabled" => Some(ApplicationFirewallState::Disabled),
+        "firewall is enabled" => Some(ApplicationFirewallState::Enabled),
+        _ => None,
+    }
+}
+
 pub(super) fn scan() -> Report {
     let mut report = Report::default();
     inspect_status(
@@ -28,17 +62,7 @@ pub(super) fn scan() -> Report {
         "warning",
         "FileVault disk encryption is off.",
     );
-    inspect_status(
-        &mut report,
-        "/usr/libexec/ApplicationFirewall/socketfilterfw",
-        &["--getglobalstate"],
-        &["firewall is enabled", "state = 1"],
-        &["firewall is disabled", "state = 0"],
-        "Application Firewall",
-        "Application Firewall: enabled",
-        "warning",
-        "The macOS Application Firewall is disabled.",
-    );
+    inspect_application_firewall(&mut report);
     inspect_status(
         &mut report,
         "/usr/sbin/spctl",
@@ -63,6 +87,43 @@ pub(super) fn scan() -> Report {
     );
     inspect_remote_management(&mut report);
     report
+}
+
+fn inspect_application_firewall(report: &mut Report) {
+    const CHECK: &str = "Application Firewall";
+    match read_application_firewall() {
+        Ok(ApplicationFirewallState::Disabled) => {
+            let detail = "The macOS Application Firewall is disabled.";
+            report.findings.push(Finding {
+                category: "System security posture",
+                severity: "warning",
+                title: CHECK.to_owned(),
+                detail: detail.to_owned(),
+                path: None,
+            });
+            report.score_penalty = report.score_penalty.saturating_add(4);
+            push_check_status(report, CHECK, CheckOutcome::Finding, detail);
+        }
+        Ok(state) => {
+            let summary = if state == ApplicationFirewallState::BlockAll {
+                "Application Firewall: blocking all incoming connections"
+            } else {
+                "Application Firewall: enabled"
+            };
+            push_check_status(report, CHECK, CheckOutcome::Clear, summary);
+        }
+        Err(reason) => {
+            report.notes.push(format!(
+                "A Rust system posture check could not read {CHECK}: {reason}"
+            ));
+            push_check_status(
+                report,
+                CHECK,
+                CheckOutcome::Incomplete,
+                "Status could not be determined; see scan notes.",
+            );
+        }
+    }
 }
 
 fn inspect_status(
@@ -196,7 +257,6 @@ fn command_label(executable: &str) -> &'static str {
     match executable {
         "/usr/bin/csrutil" => "System Integrity Protection",
         "/usr/bin/fdesetup" => "FileVault",
-        "/usr/libexec/ApplicationFirewall/socketfilterfw" => "Application Firewall",
         "/usr/sbin/spctl" => "Gatekeeper",
         "/usr/sbin/systemsetup" => "Remote Login",
         _ => "system posture",

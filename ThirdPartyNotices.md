@@ -38,7 +38,7 @@ The ClamAV engine is detected as a separately installed MacPorts or Homebrew too
 
 ## Mole cleanup CLI
 
-OSXClear invokes the separately installed [tw93/Mole](https://github.com/tw93/Mole) CLI for `mo clean --dry-run` and reads its review list. If Mole is missing, a user-started scan installs the official release `V1.74.0`, pinned to commit `5ac537f14cc0249ff598e903ae353b952fd375f9`, under the current user's `~/.local/bin`. Mole is [GPL-3.0 licensed](https://github.com/tw93/Mole/blob/V1.74.0/LICENSE). OSXUtility does not bundle Mole or copy its source; it does not invoke the destructive `mo clean` command.
+OSXClear invokes the separately installed [tw93/Mole](https://github.com/tw93/Mole) CLI with `mo clean --dry-run` and reads its review list. When Mole is missing, a user-started scan installs the official release `V1.75.0`, pinned to commit `9c8d45cfa256df5fdce8c804e28b6b486bd6efaf`, in the current user's `~/.local/bin`. Mole is installed independently of the app and is [GPL-3.0 licensed](https://github.com/tw93/Mole/blob/V1.75.0/LICENSE).
 
 ## Mac App Store CLI
 

@@ -11,6 +11,117 @@ from; the matching [GitHub Release](../../releases) carries the same notes.
 
 ## [Unreleased]
 
+## [0.33.0](https://github.com/bigfish1913/pi-rust/compare/v0.32.0...v0.33.0) - 2026-11-29
+
+### Added
+
+- *(harness)* apply compaction.modelOverrides per model ([#464](https://github.com/bigfish1913/pi-rust/pull/464))
+- *(agent)* expire transient tool results from provider context ([#467](https://github.com/bigfish1913/pi-rust/pull/467))
+
+### Fixed
+
+- account for expired tool results in compaction budgets ([#470](https://github.com/bigfish1913/pi-rust/pull/470))
+- preflight package updates and bound history selection ([#469](https://github.com/bigfish1913/pi-rust/pull/469))
+- isolate resource queries and stabilize update and session state ([#468](https://github.com/bigfish1913/pi-rust/pull/468))
+- fit Host terminal history in one response ([#458](https://github.com/bigfish1913/pi-rust/pull/458))
+- drain Host RPC replies and speed up session reads ([#457](https://github.com/bigfish1913/pi-rust/pull/457))
+- *(rpc)* preserve queued messages when stopping a run ([#421](https://github.com/bigfish1913/pi-rust/pull/421))
+- validate package instructions and index session queries ([#455](https://github.com/bigfish1913/pi-rust/pull/455))
+
+### Other
+
+- *(cli)* unify package management commands ([#456](https://github.com/bigfish1913/pi-rust/pull/456))
+
+## [0.32.0](https://github.com/bigfish1913/pi-rust/compare/v0.31.0...v0.32.0) - 2026-11-28
+
+### Added
+
+- *(cli)* install and run published agent packages ([#447](https://github.com/bigfish1913/pi-rust/pull/447))
+- *(cli)* expose a read-only JSON update inventory for the host and installed extensions ([#440](https://github.com/bigfish1913/pi-rust/pull/440))
+
+### Fixed
+
+- *(tui)* keep plans and ordinary output in transcript order ([#446](https://github.com/bigfish1913/pi-rust/pull/446))
+- *(host)* settle RPC startup and retry stale session restores ([#448](https://github.com/bigfish1913/pi-rust/pull/448))
+- Verify JSONL replacement, keep the selected Session during restore, and clean up batch event subscriptions ([#450](https://github.com/bigfish1913/pi-rust/pull/450))
+- Fence uncertain storage writes and stabilize TUI scheduling, batch output, and independent runs ([#451](https://github.com/bigfish1913/pi-rust/pull/451))
+- Restore Session previews and support upgrades for published agent packages ([#454](https://github.com/bigfish1913/pi-rust/pull/454))
+
+### Changed
+
+- Retire ChildAgent in favor of IndependentRun ([#449](https://github.com/bigfish1913/pi-rust/pull/449))
+
+## [0.31.0](https://github.com/bigfish1913/pi-rust/compare/v0.30.0...v0.31.0) - 2026-11-27
+
+### Added
+
+- *(host)* configure daemon recovery and reattach persistent agents
+- *(cli)* run Mini prompts in shared local Host areas
+- *(cli)* add a low-memory mini mode ([#424](https://github.com/bigfish1913/pi-rust/pull/424))
+- *(cli)* run independent agents in shared local Host areas
+- *(host)* share native area sessions across clients
+- *(host)* recover persistent members and supervise macOS workers
+- *(host)* integrate explicit shared Host daemon and controls
+- *(host)* add shared host catalog and ordinary backend
+- *(host)* add native admission and owned resource primitives
+
+### Fixed
+
+- *(host)* retire RPC session writers before closing the transport
+- *(cli)* preserve agent capabilities in mini mode ([#432](https://github.com/bigfish1913/pi-rust/pull/432))
+- *(host)* load ordinary tools and native extensions by default
+- *(cli)* run the native interactive TUI in local Host areas
+- *(host)* include in-flight forks in Darwin session cleanup
+- *(host)* compile Unix-only administration resources only on supported platforms
+- *(ai)* avoid retry false positive in transport diagnostics
+- *(extensions)* preserve Goal restrictions after the main merge
+- *(extensions)* type image guards on non-Unix targets
+- *(preview)* resolve session paths through the scoped environment
+
+### Other
+
+- Merge current main into the preview promotion candidate
+- Merge remote-tracking branch 'origin/main' into local/preview-main-host-20261127
+- *(extensions)* document shared Host plugin images
+- Accelerate native cold session restore and index recent history ([#436](https://github.com/bigfish1913/pi-rust/pull/436))
+- Merge v0.29.0 into preview for the 0.29 series
+- *(host)* reuse images for multi-session plugins
+- Merge preview with native Host recovery and Web RPC sessions
+- Merge remote-tracking branch 'origin/preview' into feat/host-multi-agent-loop
+- Merge main into preview for the 0.28 series
+- *(host)* preserve staged validation and document preview boundaries
+- Add SDK adapters for extensions that forbid unsafe Rust ([#441](https://github.com/bigfish1913/pi-rust/pull/441))
+- *(extensions)* isolate delayed suggestion buffer reclamation
+- *(extensions)* avoid Unix-only mutation in portable owned-load fixture
+
+## [0.30.0](https://github.com/bigfish1913/pi-rust/compare/v0.29.0...v0.30.0) - 2026-11-27
+
+### Fixed
+
+- *(tools)* kill owned shell groups when exec is dropped ([#428](https://github.com/bigfish1913/pi-rust/pull/428))
+
+### Other
+
+- *(cli)* [**breaking**] keep child identity out of execution context ([#435](https://github.com/bigfish1913/pi-rust/pull/435))
+
+## [0.29.0](https://github.com/bigfish1913/pi-rust/compare/v0.28.0...v0.29.0) - 2026-11-26
+
+### Added
+
+- *(cli)* add a low-memory mini mode ([#424](https://github.com/bigfish1913/pi-rust/pull/424))
+- *(fork)* allow branching at a selected message ([#411](https://github.com/bigfish1913/pi-rust/pull/411))
+
+### Fixed
+
+- *(cli)* [**breaking**] validate AgentHome eagerly and drop stale --agent-dir wording ([#414](https://github.com/bigfish1913/pi-rust/pull/414))
+- *(cli)* defer Homebrew updates to brew ([#423](https://github.com/bigfish1913/pi-rust/pull/423))
+
+## [0.28.0](https://github.com/bigfish1913/pi-rust/compare/v0.27.1...v0.28.0) - 2026-11-25
+
+### Added
+
+- *(cli)* inject AgentHome into session services ([#409](https://github.com/bigfish1913/pi-rust/pull/409))
+
 ## [0.27.1](https://github.com/bigfish1913/pi-rust/compare/v0.27.0...v0.27.1) - 2026-11-21
 
 ### Added

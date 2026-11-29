@@ -2386,7 +2386,8 @@ async fn run_chat(
     oauth_cancel: OAuthCancellationSlot,
     wake_ui: Arc<dyn Fn() + Send + Sync>,
 ) {
-    let session_root = match cli::config::agent_dir() {
+    let agent_home = cli::config::AgentHome::process();
+    let session_root = match agent_home.root() {
         Ok(path) => path.join("osxutility-sessions"),
         Err(_) => {
             let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
@@ -2446,6 +2447,7 @@ async fn run_chat(
 
     let extension_diagnostics = Arc::new(ExtensionDiagnosticBuffer::default());
     let prepared_extensions = match cli::session::prepare_extensions_with_diagnostics(
+        &agent_home,
         &args,
         &cwd,
         project_trusted,
@@ -2477,6 +2479,7 @@ async fn run_chat(
         return;
     }
     let resolved = match cli::provider::resolve_with_extensions(
+        &agent_home,
         &args,
         &cwd,
         project_trusted,
@@ -2489,6 +2492,7 @@ async fn run_chat(
         }
     };
     let (harness, mut upstream_events, mut reload_context) = match cli::session::build_prepared(
+        &agent_home,
         &resolved,
         &args,
         &cwd,
@@ -3830,6 +3834,7 @@ async fn run_chat(
                             Arc::new(ExtensionDiagnosticBuffer::default());
                         let prepared_extensions =
                             match cli::session::prepare_extensions_with_diagnostics(
+                                &agent_home,
                                 &args,
                                 &cwd,
                                 project_trusted,
@@ -3868,6 +3873,7 @@ async fn run_chat(
                             continue;
                         }
                         let fork_resolved = match cli::provider::resolve_with_extensions(
+                            &agent_home,
                             &args,
                             &cwd,
                             project_trusted,
@@ -3880,6 +3886,7 @@ async fn run_chat(
                             }
                         };
                         match cli::session::build_prepared(
+                            &agent_home,
                             &fork_resolved,
                             &args,
                             &cwd,

@@ -1,4 +1,4 @@
-//! Bounded, plugin-owned child runs. Execution bindings stay inside the host.
+//! Bounded independent runs owned by plugin invocations.
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,10 +27,20 @@ fn now_ms() -> u64 {
 }
 
 #[derive(Default)]
-pub(crate) struct ChildAgents {
-    jobs: Mutex<HashMap<String, Arc<Job>>>,
-    revoked: Mutex<HashSet<u64>>,
+pub(super) struct IndependentRuns {
+    jobs: Arc<Mutex<HashMap<String, Arc<Job>>>>,
+    revoked: Arc<Mutex<HashSet<u64>>>,
     active: Arc<AtomicUsize>,
+    tasks: crate::host::cli_tasks::CliTaskScope,
+}
+
+// Owned preparation holds the shared registry state and its own admission.
+struct RunPreparation {
+    jobs: Arc<Mutex<HashMap<String, Arc<Job>>>>,
+    revoked: Arc<Mutex<HashSet<u64>>>,
+    active: Arc<AtomicUsize>,
+    admission: crate::host::cli_tasks::CliTaskAdmission,
+    signal: CancellationToken,
 }
 
 struct Permit(Arc<AtomicUsize>);
@@ -56,54 +66,86 @@ struct State {
     result: Option<Value>,
     error: Option<String>,
     /// Supervisory metadata (host UI roster): when the child started/finished
-    /// (unix ms) and what it was asked to do. Written once at start; timing
-    /// fields are set by `mark_finished`.
+    /// (unix ms). The finish timestamp is recorded when the run settles.
     ///
     /// `u64` (not `u128`): the roster serializes these into JSON and reads them
     /// back with `as_u64`, so the type must not be able to exceed that range.
     started_ms: u64,
     finished_ms: Option<u64>,
-    role: String,
-    task_preview: String,
+}
+
+struct Start {
+    input: String,
+    turns: u32,
+    timeout: u64,
+    tools: Option<Vec<String>>,
+}
+
+impl State {
+    fn is_finished(&self) -> bool {
+        self.result.is_some() || self.error.is_some()
+    }
+
+    fn mark_finished(&mut self) {
+        self.finished_ms.get_or_insert_with(now_ms);
+    }
 }
 
 impl Job {
-    /// Record the terminal timestamp exactly once (first finish wins; a later
-    /// dispose/cancel must not rewrite history).
-    fn mark_finished(&self) {
+    /// Returns whether this call won the transition to a terminal state.
+    fn fail(&self, error: impl Into<String>) -> bool {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.finished_ms.is_none() {
-            state.finished_ms = Some(now_ms());
-        }
-    }
-
-    fn fail(&self, error: impl Into<String>) {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if state.result.is_none() && state.error.is_none() {
+        let transitioned = !state.is_finished();
+        if transitioned {
             state.error = Some(error.into());
+            state.mark_finished();
         }
         drop(state);
-        self.mark_finished();
         self.cancel.cancel();
+        transitioned
+    }
+
+    fn complete(&self, mut outcome: Value, turns: u32) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.is_finished() {
+            return;
+        }
+        let bytes = outcome
+            .get("text")
+            .and_then(Value::as_str)
+            .map_or(0, str::len);
+        if state.bytes.saturating_add(bytes) > MAX_OUTPUT {
+            state.error = Some("child output limit exceeded".into());
+        } else {
+            outcome["turns"] = json!(state.turns);
+            outcome["turnLimited"] = json!(turns != 0 && state.turns >= turns);
+            state.result = Some(outcome);
+        }
+        state.mark_finished();
     }
 
     fn observe(&self, event: AgentEvent) {
         let mut limit_hit = false;
         {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if state.result.is_some() || state.error.is_some() {
+            if state.is_finished() {
                 return;
             }
             match event {
                 AgentEvent::TurnEnd { .. } => state.turns += 1,
                 AgentEvent::MessageUpdate {
-                    assistant_message_event: AssistantMessageEvent::TextDelta { delta, .. },
+                    assistant_message_event,
                     ..
                 } => {
+                    let AssistantMessageEvent::TextDelta { delta, .. } = *assistant_message_event
+                    else {
+                        return;
+                    };
                     if state.bytes.saturating_add(delta.len()) > MAX_OUTPUT
                         || state.events >= MAX_EVENTS
                     {
                         state.error = Some("child output limit exceeded".into());
+                        state.mark_finished();
                         limit_hit = true;
                     } else {
                         state.bytes += delta.len();
@@ -115,7 +157,6 @@ impl Job {
             }
         }
         if limit_hit {
-            self.mark_finished();
             self.cancel.cancel();
         }
     }
@@ -132,13 +173,23 @@ impl AgentEmitter for Emitter {
     }
 }
 
-impl Drop for ChildAgents {
+impl Drop for IndependentRuns {
     fn drop(&mut self) {
-        self.cancel_all();
+        self.begin_shutdown();
     }
 }
 
-impl ChildAgents {
+impl IndependentRuns {
+    pub(crate) fn begin_shutdown(&self) {
+        self.tasks.seal();
+        self.cancel_all();
+    }
+
+    #[allow(dead_code)] // Staged until the CLI's complete resource owner is wired.
+    pub(crate) async fn wait_shutdown(&self) -> Result<(), String> {
+        self.tasks.wait().await
+    }
+
     pub(crate) fn cancel_owner(&self, owner: u64) {
         self.revoked
             .lock()
@@ -166,7 +217,7 @@ impl ChildAgents {
     /// Supervisory roster for the host UI: every child this host still holds
     /// (running **and** terminated-but-not-disposed), newest first. Each row is
     /// self-contained — `childId`/`status`/`turns`/`startedMs`/`finishedMs`/
-    /// `role`/`taskPreview` — so a panel can render without polling each child.
+    /// `error` — so a panel can render without polling each run.
     ///
     /// Status vocabulary matches `poll`: `running` / `done` / `failed`.
     pub(crate) fn roster(&self) -> Vec<Value> {
@@ -188,8 +239,6 @@ impl ChildAgents {
                     "turns": state.turns,
                     "startedMs": state.started_ms,
                     "finishedMs": state.finished_ms,
-                    "role": state.role,
-                    "taskPreview": state.task_preview,
                     "error": state.error,
                 })
             })
@@ -209,48 +258,56 @@ impl ChildAgents {
             jobs.get(child_id).cloned()
         };
         let job = job.ok_or_else(|| format!("unknown childId `{child_id}`"))?;
-        let already_finished = {
-            let state = job.state.lock().unwrap_or_else(|e| e.into_inner());
-            state.result.is_some() || state.error.is_some()
-        };
-        job.fail("child cancelled by user");
+        let cancelled = job.fail("child cancelled by user");
         Ok(json!({
             "childId": child_id,
-            "status": if already_finished { "already-finished" } else { "cancelled" },
+            "status": if cancelled { "cancelled" } else { "already-finished" },
         }))
     }
 
-    pub(crate) async fn handle(
+    pub(super) async fn start_run(
         &self,
         parent: &AgentHarness,
         owner: u64,
-        args: Value,
+        args: &Value,
     ) -> Result<Value, String> {
-        let op = args
-            .get("op")
+        let input = args
+            .get("input")
             .and_then(Value::as_str)
-            .ok_or("missing child op")?;
-        if op == "start" {
-            return self.start(parent, owner, &args).await;
-        }
-        self.handle_existing(owner, args)
+            .filter(|text| !text.trim().is_empty() && text.len() <= 24_000)
+            .ok_or("run input must contain 1-24000 bytes")?;
+        self.start(
+            parent,
+            owner,
+            Start {
+                input: input.into(),
+                turns: bounded_number(args, "maxTurns", 0, 32)? as u32,
+                timeout: bounded_number(args, "timeoutSeconds", 10, 1800)?,
+                tools: parse_tools(args)?,
+            },
+        )
+        .await
     }
 
-    pub(crate) fn handle_existing(&self, owner: u64, args: Value) -> Result<Value, String> {
+    pub(super) fn handle_run(&self, owner: u64, args: &Value) -> Result<Value, String> {
         let op = args
             .get("op")
             .and_then(Value::as_str)
-            .ok_or("missing child op")?;
+            .ok_or("missing run op")?;
         let id = args
-            .get("childId")
+            .get("runId")
             .and_then(Value::as_str)
-            .ok_or("missing childId")?;
+            .ok_or("missing runId")?;
+        self.handle_existing(owner, op, id)
+    }
+
+    fn handle_existing(&self, owner: u64, op: &str, id: &str) -> Result<Value, String> {
         let job = {
             let jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
             jobs.get(id)
                 .filter(|job| job.owner == owner)
                 .cloned()
-                .ok_or("unknown childId for this plugin")?
+                .ok_or("unknown runId for this plugin")?
         };
         match op {
             "poll" => {
@@ -275,7 +332,7 @@ impl ChildAgents {
                 // Terminal result is delivered only after queued deltas drain.
                 let drained = state.deltas.is_empty();
                 Ok(
-                    json!({"childId":id, "status":if drained {status} else {"running"}, "deltas":deltas,
+                    json!({"runId":id, "status":if drained {status} else {"running"}, "deltas":deltas,
                     "turns":state.turns, "result":if drained {state.result.clone()} else {None},
                     "error":if drained {state.error.clone()} else {None}}),
                 )
@@ -288,11 +345,9 @@ impl ChildAgents {
                         .unwrap_or_else(|e| e.into_inner())
                         .remove(id);
                 }
-                Ok(
-                    json!({"childId":id,"status":if op == "dispose" {"disposed"} else {"cancelled"}}),
-                )
+                Ok(json!({"runId":id,"status":if op == "dispose" {"disposed"} else {"cancelled"}}))
             }
-            _ => Err(format!("unknown child op `{op}`")),
+            _ => Err(format!("unknown run op `{op}`")),
         }
     }
 
@@ -300,8 +355,34 @@ impl ChildAgents {
         &self,
         parent: &AgentHarness,
         owner: u64,
-        args: &Value,
+        request: Start,
     ) -> Result<Value, String> {
+        let preparation = RunPreparation {
+            jobs: self.jobs.clone(),
+            revoked: self.revoked.clone(),
+            active: self.active.clone(),
+            admission: self.tasks.admit()?,
+            signal: self.tasks.signal(),
+        };
+        self.tasks
+            .call(Self::prepare_start(
+                preparation,
+                parent.clone(),
+                owner,
+                request,
+            ))
+            .await?
+    }
+
+    async fn prepare_start(
+        preparation: RunPreparation,
+        parent: AgentHarness,
+        owner: u64,
+        request: Start,
+    ) -> Result<Value, String> {
+        if preparation.signal.is_cancelled() {
+            return Err("native auxiliary resources are retiring".into());
+        }
         let invocation_signal = rpi_agent::tool_execution_scope::invocation_signal();
         if invocation_signal
             .as_ref()
@@ -309,67 +390,46 @@ impl ChildAgents {
         {
             return Err("parent tool invocation cancelled".into());
         }
-        let task = args
-            .get("task")
-            .and_then(Value::as_str)
-            .ok_or("missing child task")?;
-        let role = args
-            .get("role")
-            .and_then(Value::as_str)
-            .unwrap_or("worker")
-            .trim();
-        if task.trim().is_empty() || task.len() > 20_000 || role.is_empty() || role.len() > 200 {
-            return Err("child task must contain 1-20000 bytes and role 1-200 bytes".into());
-        }
-        let turns = bounded_number(args, "maxTurns", 8, 1, 32)? as u32;
-        let timeout = bounded_number(args, "timeoutSeconds", 300, 10, 1800)?;
-        let tools = args
-            .get("tools")
-            .map(|value| {
-                value
-                    .as_array()
-                    .ok_or("child tools must be a string array")
-                    .and_then(|values| {
-                        values
-                            .iter()
-                            .map(|v| {
-                                v.as_str()
-                                    .map(str::to_owned)
-                                    .ok_or("child tools must be a string array")
-                            })
-                            .collect::<Result<Vec<_>, _>>()
-                    })
-            })
-            .transpose()?;
+        let Start {
+            input,
+            turns,
+            timeout,
+            tools,
+        } = request;
         let id = parent.session().id_generator().next();
         let job = Arc::new(Job {
             owner,
-            cancel: CancellationToken::new(),
+            cancel: preparation.signal.child_token(),
             invocation_signal,
             state: Mutex::new(State {
                 started_ms: now_ms(),
-                role: role.to_string(),
-                task_preview: task.chars().take(200).collect(),
                 ..State::default()
             }),
         });
         // Reserve before awaiting construction so concurrent starts cannot exceed the cap.
         let permit;
         {
-            let revoked = self.revoked.lock().unwrap_or_else(|e| e.into_inner());
+            let revoked = preparation
+                .revoked
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if revoked.contains(&owner) {
                 return Err("owning plugin unloaded".into());
             }
-            let mut jobs = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+            let mut jobs = preparation.jobs.lock().unwrap_or_else(|e| e.into_inner());
+            // Serialize publication with shutdown's cancellation sweep.
+            if preparation.signal.is_cancelled() {
+                return Err("native auxiliary resources are retiring".into());
+            }
             if jobs.len() >= MAX_JOBS {
                 return Err("child capacity reached; dispose finished children".into());
             }
-            let mut active = self.active.load(Ordering::Acquire);
+            let mut active = preparation.active.load(Ordering::Acquire);
             loop {
                 if active >= MAX_JOBS {
                     return Err("child cleanup still in progress; retry later".into());
                 }
-                match self.active.compare_exchange_weak(
+                match preparation.active.compare_exchange_weak(
                     active,
                     active + 1,
                     Ordering::AcqRel,
@@ -379,7 +439,7 @@ impl ChildAgents {
                     Err(current) => active = current,
                 }
             }
-            permit = Permit(self.active.clone());
+            permit = Permit(preparation.active.clone());
             jobs.insert(id.clone(), job.clone());
         }
         let session = Session::new(
@@ -394,67 +454,92 @@ impl ChildAgents {
             )),
             None,
         );
+        let emitter = Arc::new(Emitter(job.clone()));
         let child = match parent
-            .create_child(session, Arc::new(Emitter(job.clone())), turns, tools)
+            .create_independent_run(session, emitter, turns, tools)
             .await
         {
             Ok(child) => child,
             Err(error) => {
-                self.jobs
+                preparation
+                    .jobs
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .remove(&id);
                 return Err(error.to_string());
             }
         };
-        let prompt = format!("You are a delegated {role} subagent. Complete the task in at most {turns} turns. Do not delegate, spawn, or ask another agent to do work. Work only in the current project and return a concise final report.\n\nTask:\n{task}");
         let worker = job.clone();
         let execution_scope = child.execution_scope.clone();
         let cleanup_harness = child.harness.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            if std::panic::AssertUnwindSafe(run_child(
-                child,
-                worker.clone(),
-                prompt,
-                turns,
-                timeout,
-            ))
-            .catch_unwind()
-            .await
-            .is_err()
-            {
-                worker.fail("child runner panicked");
-                let _ = cleanup_harness.close().await;
-            }
-            // Also retain capacity when run_child unwinds after starting a
-            // background driver; catch_unwind is not a cleanup completion.
-            execution_scope.wait_idle().await;
-        });
-        Ok(json!({"childId":id,"sessionId":id,"status":"running"}))
+        let settlement = preparation.admission.clone();
+        preparation
+            .admission
+            .spawn(&tokio::runtime::Handle::current(), async move {
+                let _permit = permit;
+                match std::panic::AssertUnwindSafe(run_child(
+                    child,
+                    worker.clone(),
+                    input,
+                    turns,
+                    timeout,
+                ))
+                .catch_unwind()
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(_)) => settlement.mark_unknown(),
+                    Err(_) => {
+                        worker.fail("child runner panicked");
+                        if cleanup_harness.close().await.is_err() {
+                            settlement.mark_unknown();
+                        }
+                    }
+                }
+                // Keep the permit until any background driver has exited.
+                execution_scope.wait_idle().await;
+            });
+        Ok(json!({"runId":id,"sessionId":id,"status":"running"}))
     }
 }
 
-fn bounded_number(
-    args: &Value,
-    key: &str,
-    default: u64,
-    min: u64,
-    max: u64,
-) -> Result<u64, String> {
-    let value = match args.get(key) {
-        None => default,
-        Some(value) => value
-            .as_u64()
-            .ok_or_else(|| format!("{key} must be an integer"))?,
-    };
+fn bounded_number(args: &Value, key: &str, min: u64, max: u64) -> Result<u64, String> {
+    let value = args
+        .get(key)
+        .ok_or_else(|| format!("missing {key}"))?
+        .as_u64()
+        .ok_or_else(|| format!("{key} must be an integer"))?;
     if !(min..=max).contains(&value) {
         return Err(format!("{key} must be between {min} and {max}"));
     }
     Ok(value)
 }
 
-async fn run_child(child: ChildHarness, job: Arc<Job>, prompt: String, turns: u32, timeout: u64) {
+fn parse_tools(args: &Value) -> Result<Option<Vec<String>>, String> {
+    args.get("tools")
+        .map(|value| {
+            value
+                .as_array()
+                .ok_or("tools must be a string array")?
+                .iter()
+                .map(|tool| {
+                    tool.as_str()
+                        .map(str::to_owned)
+                        .ok_or("tools must be a string array")
+                })
+                .collect()
+        })
+        .transpose()
+        .map_err(str::to_owned)
+}
+
+async fn run_child(
+    child: ChildHarness,
+    job: Arc<Job>,
+    prompt: String,
+    turns: u32,
+    timeout: u64,
+) -> Result<(), String> {
     let lane = child.harness.lane("main");
     let run = lane.prompt_text(&prompt, Vec::new());
     tokio::pin!(run);
@@ -481,27 +566,13 @@ async fn run_child(child: ChildHarness, job: Arc<Job>, prompt: String, turns: u3
     };
     if let Some(result) = result {
         match result {
-            Ok(result) => {
-                let mut outcome = crate::extensions_actions::run_outcome_json(result.outcome);
-                let mut state = job.state.lock().unwrap_or_else(|e| e.into_inner());
-                let bytes = outcome
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map_or(0, str::len);
-                if state.bytes.saturating_add(bytes) > MAX_OUTPUT {
-                    state
-                        .error
-                        .get_or_insert_with(|| "child output limit exceeded".into());
-                } else if state.error.is_none() {
-                    outcome["turns"] = json!(state.turns);
-                    outcome["turnLimited"] = json!(state.turns >= turns);
-                    state.result = Some(outcome);
-                    if state.finished_ms.is_none() {
-                        state.finished_ms = Some(now_ms());
-                    }
-                }
+            Ok(result) => job.complete(
+                crate::extensions_actions::run_outcome_json(result.outcome),
+                turns,
+            ),
+            Err(error) => {
+                job.fail(format!("child run failed: {error}"));
             }
-            Err(error) => job.fail(format!("child run failed: {error}")),
         }
     } else {
         // Abort even if cancellation raced ahead of the run's first poll. A closed
@@ -510,7 +581,11 @@ async fn run_child(child: ChildHarness, job: Arc<Job>, prompt: String, turns: u3
         let _ = child.harness.close().await;
         let _ = tokio::time::timeout(Duration::from_secs(2), &mut run).await;
     }
-    let _ = child.harness.close().await;
+    child
+        .harness
+        .close()
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

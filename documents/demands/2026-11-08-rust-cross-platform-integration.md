@@ -1,4 +1,4 @@
-# 2026-11-23 Rust 跨平台整合 OSXUtility 与 AntiDefender
+# 2026-11-29 Rust 跨平台整合 OSXUtility 与 AntiDefender
 
 ## 目标
 
@@ -61,9 +61,11 @@ Windows Release 现在构建 `app-unified` 与 `app-cli`；统一 GUI 继续使�
 
 2026-11-14 进度：Windows Security 页的 Kudu Cloud CVE 面板已补齐简中/繁中/英语固定文案，覆盖严重度筛选、扫描状态、分页、计数、漏洞字段和 NVD/软件更新操作。云端漏洞描述、软件名、版本、编号及时间值保持原样。macOS 主机锁定离线 `app-unified` 检查、定向格式和 28 个语言键/占位符核对通过；Windows 构建、云端查询和 UI 验收仍未执行。
 
-每项迁移应完成可工作的 Rust 服务、平台差异检测、统一 UI 接线、验证及平台打包，再替换旧入口。迁移目标仍要求 macOS 十个主导航功能、Windows 原有功能页和系统扩展在 Rust 入口达到功能对等。2026-11-15 清理中已移除旧 macOS Xcode project/workspace，SwiftUI 不再是可构建入口；未迁移的 Swift 源码继续保留作功能对照。工程功能对等仍未完成，剩余缺口见本节各功能行。窗口、安装包及依赖清单须针对每个目标系统分别打包；运行时还需检查系统版本、可执行工具与权限。
+每项迁移应完成可工作的 Rust 服务、平台差异检测、统一 UI 接线、验证及平台打包，再替换旧入口。迁移目标仍要求 macOS 十个主导航功能、Windows 原有功能页和系统扩展在 Rust 入口达到功能对等。旧 macOS Xcode 工程与 SwiftUI 入口已退役，主仓库已无 Git 跟踪的 `.swift` 文件。剩余功能差异见本节各功能行。窗口、安装包及依赖清单须针对目标系统分别打包，运行时仍需检查系统版本、可执行工具与权限。
 
 ## 本机验证
+
+2026-11-29 上游同步迁移将 macOS 应用防火墙的只读状态接入安全页，并由 Machunt 共用。Rust WinGet 解析支持韩语等包含多词标题的表格。Windows 原有系统维护确认流程负责处置 `Windows.old`，Kudu 普通及计划扫描排除该目录。[版本与验证记录](../loggers/2026-11-23-upstream-update-sync.md)
 
 2026-11-12 Homebrew 用户专属引导迁移：macOS Rust Homebrew 页在没有系统 `brew` 时提供显式准备入口；下载上游 `Homebrew/brew` 固定提交 `a6fea6bd59bbddf1cbc758d81b5ad9aadf943a30` 的归档，限制为 256 MiB，写入用户 Application Support 临时文件并解包到同卷暂存目录。通过 `brew --version` 检查后再替换；已有 Cask 数据时拒绝覆盖，最终检查失败时恢复旧目录。用户专属路径使用受限 Git shim，归档不随应用打包。BSD-2-Clause 上游许可已存入 `LICENSES/third-party/homebrew-brew-BSD-2-Clause.txt`。`cargo fmt --manifest-path Cargo.toml -p app-unified --check`、`cargo check --manifest-path Cargo.toml --locked --offline -p app-unified -j 6` 和 `git diff --check` 通过；未运行测试、下载或执行 Homebrew，也未进行 UI 与实际包操作验证，Windows/Linux 构建和运行未验证。
 

@@ -622,6 +622,14 @@ impl AgentRemotePanel {
                     });
                 }
             }
+            UiEvent::SavedAssistant { blocks } => {
+                let retained_bytes = transcript_image_preview_bytes(&self.transcript, None);
+                let budget = REMOTE_IMAGE_PREVIEW_TOTAL_BYTES.saturating_sub(retained_bytes);
+                self.push_entry(TranscriptEntry::Assistant {
+                    blocks: convert_blocks(blocks, true, budget),
+                    streaming: false,
+                });
+            }
             UiEvent::ToolStart { id, name, args } => {
                 self.upsert_tool(id, name, args, None, false, true);
             }

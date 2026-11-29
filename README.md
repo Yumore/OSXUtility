@@ -12,7 +12,7 @@ A cross-platform desktop utility built in Rust with a shared egui + Material int
 
 ## Rust 跨平台迁移（进行中）
 
-工程已将 Rust `app-unified` 设为当前桌面入口，并逐功能迁移原 macOS 与 AntiDefender 能力。本次清除了已由 Rust 覆盖的旧 Swift 应用入口，以及清理、下载、Hosts 和截图模块。Applications、MacPorts、Monitoring Swift 源仍供尚未迁移完的 Swift 档案、自动化和安全模块调用，因此继续保留；档案、自动化、安全、OSXUtility 自更新及 Cleaner Plus 规则商店也仍有迁移差异。`runtimes/app-unified` 使用 `app-material` 主题，主题支持跟随系统、白天模式和黑夜模式，左侧导航左对齐，界面语言支持简体中文、繁体中文和英语。完整迁移状态及平台验证限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md) 和 [旧语言源码清理记录](documents/loggers/2026-11-15-legacy-source-cleanup.md)。
+Rust `app-unified` 是当前桌面入口，已接入原 macOS 应用和 AntiDefender 的多项功能。旧 Swift 应用入口已退役，主仓库中已没有 Git 跟踪的 `.swift` 文件。档案、自动化、安全、OSXUtility 自更新及 Cleaner Plus 规则商店仍有功能差异。完整迁移状态及平台验证记录见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md) 和 [旧语言源码清理记录](documents/loggers/2026-11-15-legacy-source-cleanup.md)。
 
 统一 Rust UI 使用 egui + Material 风格，主题支持跟随系统、白天模式和黑夜模式，左侧导航左对齐，并支持简体中文、繁体中文和英语。macOS Release app 需同时构建主程序与 Finder 扩展：`cargo build --release -p app-unified -p finder-uninstall-extension`。Windows Release GUI 与 CLI 通过 `scripts/BuildRust.ps1 -Action Release` 编译，GUI 部署时保留 `AntiDefender.exe` 名称并嵌入产品图标；当前 macOS 主机没有 Windows 目标工具链，尚未验证该 Release 构建。迁移进度及平台验证限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md)。
 
@@ -171,7 +171,7 @@ Applications remain searchable across the installed app list, and update checks 
 
 ## Architecture
 
-The active desktop application is the Rust workspace. `runtimes/app-unified` owns the shared egui interface; `app-core` contains cross-platform contracts and policy; platform crates provide Windows and macOS system integrations; `app-material` supplies the shared visual system. Some Rust-covered Swift sources remain because unfinished Swift features still call into them; they can be retired after those remaining call paths migrate. See the [feature organization record](documents/demands/2026-11-08-functional-module-structure.md) and [migration status](documents/demands/2026-11-08-rust-cross-platform-integration.md).
+The active desktop application is the Rust workspace. `runtimes/app-unified` owns the shared egui interface. `app-core` contains cross-platform contracts and policy, platform crates provide system integrations, and `app-material` supplies the visual system. The Swift app has been retired and the main repository tracks no `.swift` files. Remaining feature gaps and platform verification are documented in the [feature organization record](documents/demands/2026-11-08-functional-module-structure.md) and [migration status](documents/demands/2026-11-08-rust-cross-platform-integration.md).
 
 ## Keyboard Shortcuts
 

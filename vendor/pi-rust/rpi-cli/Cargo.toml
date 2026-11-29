@@ -1,6 +1,6 @@
 [package]
 name = "rpi-cli"
-version = "0.27.1"
+version = "0.33.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT"
@@ -33,6 +33,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 async-trait = "0.1"
 futures = "0.3"
 fs2 = "0.4"
+rusqlite = { workspace = true, features = ["limits"] }
 globset = "=0.4.15"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value", "float_roundtrip"] }
@@ -74,7 +75,7 @@ windows-sys = { version = "0.59", features = [
 
 [target.'cfg(unix)'.dependencies]
 # `nix::sys::signal::raise` for the Ctrl+Z suspend (`app.suspend`).
-nix = { version = "0.29", features = ["signal"] }
+nix = { version = "0.29", features = ["signal", "user"] }
 
 [package.metadata.docs.rs]
 rustdoc-args = ["--cfg", "docsrs"]
@@ -97,6 +98,10 @@ pkg-fmt = "zip"
 default = ["clipboard"]
 # Enables real clipboard support for `/copy` and image paste (best-effort).
 clipboard = ["dep:arboard"]
+
+[build-dependencies]
+# Reuse the workspace's compatible cc version for the native process census.
+cc = "1.4.7"
 
 [dev-dependencies]
 criterion = "0.5"

@@ -9,8 +9,10 @@
 //! rest (serde `default` ignores unknown fields), so a copied pi `settings.json`
 //! parses clean.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+
+use rpi_harness::types::CompactionModelOverride;
 
 use crate::config::{self, strip_line_comments, ConfigError};
 
@@ -43,8 +45,10 @@ pub struct CompactionSettingsJson {
     pub reserve_tokens: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_recent_tokens: Option<i64>,
-    /// Per-model overrides. Kept for round-tripping; the harness has no
-    /// per-model compaction override.
+    /// Per-model overrides keyed by exact `"provider/modelId"` strings
+    /// (`reserveTokens`, `keepRecentTokens`). Stored as raw JSON so unknown
+    /// keys round-trip cleanly; parsed via
+    /// [`Settings::compaction_model_overrides`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_overrides: Option<serde_json::Value>,
 }
@@ -137,8 +141,8 @@ pub struct Settings {
     #[serde(default)]
     pub retry: Option<RetrySettings>,
 
-    /// Compaction settings. Mirrors upstream `compaction` (minus its
-    /// `modelOverrides`, which the harness has no equivalent for).
+    /// Compaction settings. Mirrors upstream `compaction`, including
+    /// per-model `modelOverrides`.
     #[serde(default)]
     pub compaction: Option<CompactionSettingsJson>,
 
@@ -320,6 +324,46 @@ impl Settings {
         settings
     }
 
+    /// Per-model compaction overrides parsed from `compaction.modelOverrides`,
+    /// keyed by exact `"provider/modelId"` strings.
+    ///
+    /// `reserveTokens` must allow output for both summary requests.
+    /// `keepRecentTokens` accepts non-negative integers. Invalid fields fall
+    /// back to the global value independently.
+    pub fn compaction_model_overrides(&self) -> BTreeMap<String, CompactionModelOverride> {
+        let mut overrides = BTreeMap::new();
+        let Some(entries) = self
+            .compaction
+            .as_ref()
+            .and_then(|c| c.model_overrides.as_ref())
+            .and_then(|v| v.as_object())
+        else {
+            return overrides;
+        };
+        for (model_key, entry) in entries {
+            let Some(obj) = entry.as_object() else {
+                continue;
+            };
+            let reserve_tokens = obj
+                .get("reserveTokens")
+                .and_then(serde_json::Value::as_i64)
+                .filter(|&tokens| tokens >= CompactionModelOverride::MIN_RESERVE_TOKENS);
+            let keep_recent_tokens = obj
+                .get("keepRecentTokens")
+                .and_then(parse_non_negative_token_count);
+            if reserve_tokens.is_some() || keep_recent_tokens.is_some() {
+                overrides.insert(
+                    model_key.clone(),
+                    CompactionModelOverride {
+                        reserve_tokens,
+                        keep_recent_tokens,
+                    },
+                );
+            }
+        }
+        overrides
+    }
+
     /// Tokens reserved for a branch summary's prompt + output.
     ///
     /// Not consumed yet: `AgentLane::navigate_tree` ignores `summarize`, so no
@@ -372,11 +416,20 @@ impl Settings {
     }
 }
 
+fn parse_non_negative_token_count(value: &serde_json::Value) -> Option<i64> {
+    value.as_i64().filter(|&n| n >= 0)
+}
+
 /// Load `~/.rpi/agent/settings.json`. Missing file ⇒ `Settings::default()`
 /// (not an error). Malformed JSON ⇒ `ConfigError::Json`. Tolerates `//` line
 /// comments (a copied pi settings.json may contain them).
 pub fn load_settings() -> Result<Settings, ConfigError> {
-    let path = config::settings_path()?;
+    load_settings_at(None)
+}
+
+/// [`load_settings`] against an explicit agent home.
+pub(crate) fn load_settings_at(agent_dir: Option<&Path>) -> Result<Settings, ConfigError> {
+    let path = config::settings_path_at(agent_dir)?;
     match std::fs::read_to_string(&path) {
         Ok(text) => parse_settings(&text).map_err(|e| ConfigError::Json {
             path: path.clone(),
@@ -427,7 +480,16 @@ pub fn load_effective_model_settings(
     cwd: &Path,
     project_trusted: bool,
 ) -> Result<Settings, ConfigError> {
-    let mut effective = load_settings()?;
+    load_effective_model_settings_at(None, cwd, project_trusted)
+}
+
+/// [`load_effective_model_settings`] against an explicit agent home.
+pub(crate) fn load_effective_model_settings_at(
+    agent_dir: Option<&Path>,
+    cwd: &Path,
+    project_trusted: bool,
+) -> Result<Settings, ConfigError> {
+    let mut effective = load_settings_at(agent_dir)?;
     if project_trusted {
         if let Some((_, project)) = load_active_project_settings(cwd)? {
             if project.default_provider.is_some() {
@@ -516,8 +578,37 @@ fn parse_settings_value(text: &str) -> Result<serde_json::Value, serde_json::Err
 /// parser as [`load_settings`]. Missing file ⇒ a fresh object. Existing files
 /// that cannot be parsed safely are left untouched and reported as errors.
 pub fn save_settings(settings: &Settings) -> Result<(), String> {
-    let path = config::settings_path().map_err(|e| e.to_string())?;
+    save_settings_at(None, settings)
+}
+
+/// [`save_settings`] against an explicit agent home.
+pub(crate) fn save_settings_at(
+    agent_dir: Option<&Path>,
+    settings: &Settings,
+) -> Result<(), String> {
+    let path = config::settings_path_at(agent_dir).map_err(|e| e.to_string())?;
     save_settings_to_path(settings, &path, None)
+}
+
+impl config::AgentHome {
+    /// Load this home's `settings.json` (missing file = defaults).
+    pub fn settings(&self) -> Result<Settings, ConfigError> {
+        load_settings_at(self.explicit_path())
+    }
+
+    /// Global -> trusted-project model-selection settings for this home.
+    pub fn effective_model_settings(
+        &self,
+        cwd: &Path,
+        project_trusted: bool,
+    ) -> Result<Settings, ConfigError> {
+        load_effective_model_settings_at(self.explicit_path(), cwd, project_trusted)
+    }
+
+    /// Persist this home's `settings.json`, preserving unknown fields.
+    pub fn save_settings(&self, settings: &Settings) -> Result<(), String> {
+        save_settings_at(self.explicit_path(), settings)
+    }
 }
 
 /// Persist project-scoped settings under `.rpi/settings.json`.
@@ -1026,6 +1117,46 @@ mod scoped_tests {
         let retry = partial.retry_policy();
         assert_eq!(retry.max_retries, 9);
         assert_eq!(retry.base_delay_ms, default_retry.base_delay_ms);
+    }
+
+    #[test]
+    fn compaction_model_overrides_parse_and_ignore_invalid_entries() {
+        use rpi_harness::types::CompactionModelOverride as Ov;
+        let ov = |r, k| Ov {
+            reserve_tokens: r,
+            keep_recent_tokens: k,
+        };
+        let settings: Settings = serde_json::from_str(
+            r#"{ "compaction": { "modelOverrides": {
+                "anthropic/claude-opus-4-6": { "reserveTokens": 40000, "keepRecentTokens": 60000 },
+                "openai/gpt-5-mini": { "reserveTokens": 8000 },
+                "openai/gpt-5": { "keepRecentTokens": 0 },
+                "bad/not-object": 123,
+                "bad/invalid": { "reserveTokens": -1, "keepRecentTokens": 12.5 },
+                "bad/zero": { "reserveTokens": 0 },
+                "bad/one": { "reserveTokens": 1, "keepRecentTokens": 0 },
+                "good/min": { "reserveTokens": 2 },
+                "bad/mixed": { "reserveTokens": "9000", "keepRecentTokens": 25000 }
+            } } }"#,
+        )
+        .expect("settings parse");
+
+        let overrides = settings.compaction_model_overrides();
+        assert_eq!(
+            overrides,
+            BTreeMap::from([
+                (
+                    "anthropic/claude-opus-4-6".into(),
+                    ov(Some(40_000), Some(60_000))
+                ),
+                ("openai/gpt-5-mini".into(), ov(Some(8_000), None)),
+                ("openai/gpt-5".into(), ov(None, Some(0))),
+                ("bad/one".into(), ov(None, Some(0))),
+                ("good/min".into(), ov(Some(2), None)),
+                ("bad/mixed".into(), ov(None, Some(25_000))),
+            ])
+        );
+        assert!(Settings::default().compaction_model_overrides().is_empty());
     }
 
     /// upstream's key names must be accepted, not only rpi's.

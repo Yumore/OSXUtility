@@ -80,6 +80,8 @@ mod suid_files;
 #[path = "machunt_audit/system_posture.rs"]
 mod system_posture;
 #[cfg(target_os = "macos")]
+pub(crate) use system_posture::{read_application_firewall, ApplicationFirewallState};
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/tcc_access.rs"]
 mod tcc_access;
 #[cfg(target_os = "macos")]

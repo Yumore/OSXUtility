@@ -83,5 +83,5 @@ pub use tool_approval::{ExtensionToolActivity, ExtensionToolActivityState, ToolA
 
 /// Returns the model catalog resolved by pi-rust from its local configuration.
 pub fn catalog_all() -> Result<Vec<ai::Model>, cli::config::ConfigError> {
-    cli::provider::catalog_all()
+    cli::provider::catalog_all(&cli::config::AgentHome::process())
 }

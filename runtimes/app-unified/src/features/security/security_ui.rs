@@ -545,6 +545,10 @@ impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
         let text = |key| crate::language::text(language, key);
+        #[cfg(target_os = "macos")]
+        material_card(ui, self.theme, |ui| {
+            self.macos_firewall_panel.show(ui, language)
+        });
         if cfg!(windows) {
             #[cfg(windows)]
             {

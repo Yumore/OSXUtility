@@ -311,6 +311,9 @@ mod linux_packages;
 mod linux_search;
 #[path = "features/security/machunt_audit.rs"]
 mod machunt_audit;
+#[cfg(target_os = "macos")]
+#[path = "features/security/macos_firewall_panel.rs"]
+mod macos_firewall_panel;
 #[path = "features/cleanup/macos_orphans.rs"]
 mod macos_orphans;
 #[path = "features/packages/macports.rs"]
@@ -1177,6 +1180,8 @@ struct UnifiedApp {
     permission_audit_report: Option<permission_audit::Report>,
     permission_audit_error: Option<String>,
     pending_permission_audit: Option<Receiver<Result<permission_audit::Report, String>>>,
+    #[cfg(target_os = "macos")]
+    macos_firewall_panel: macos_firewall_panel::MacosFirewallPanel,
     machunt_audit_report: Option<machunt_audit::Report>,
     machunt_audit_error: Option<String>,
     machunt_export_succeeded: Option<bool>,
@@ -2898,6 +2903,8 @@ impl UnifiedApp {
             permission_audit_report: None,
             permission_audit_error: None,
             pending_permission_audit: None,
+            #[cfg(target_os = "macos")]
+            macos_firewall_panel: macos_firewall_panel::MacosFirewallPanel::default(),
             machunt_audit_report: None,
             machunt_audit_error: None,
             machunt_export_succeeded: None,
@@ -10307,7 +10314,7 @@ fn main() {
                 std::process::exit(2);
             }
         };
-        let status = app_agent::cli::resource_management::run(&arguments);
+        let status = app_agent::cli::resource_management::run_legacy(&arguments);
         std::process::exit(status);
     }
     if std::env::args_os().nth(1).as_deref()

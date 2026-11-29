@@ -216,6 +216,8 @@ Windows 会暂存更新，等待当前进程退出后完成替换。稳定版不
 `--offline` 仅报告稳定版缓存；预览版需要联网查询 GitHub。旧 Release 没有 manifest 时，
 可等待协议资产补齐，或显式使用 `rpi update --build`。
 
+通过 Homebrew 安装时，使用 `brew upgrade rpi` 更新。启动时的更新提示也会显示这条命令。
+
 ### TUI 历史消息滚动
 
 交互式 TUI 默认使用 alternate screen，并由应用自己管理 transcript 滚动。可以使用 `PageUp` / `PageDown`、`Home` / `End`，或鼠标和触控板滚轮浏览历史消息。
@@ -431,7 +433,7 @@ rpi install rpi-subagents
 这不是 OS 安全沙箱，允许的 shell 等工具仍保有正常能力。
 
 宿主与扩展需同时支持对应协议；旧宿主明确要求升级，不回退到默认配置的子进程。
-SDK 提供 `AgentHarness::create_child`，扩展通过 `GetExecutionContext` 和 `ChildAgent`
+SDK 提供 `AgentHarness::create_independent_run`，扩展通过 `GetExecutionContext` 和 `IndependentRun`
 runtime actions 接入。完整协议见仓库 `docs/extensions/subagents.md`：
 <https://github.com/bigfish1913/pi-rust/blob/main/docs/extensions/subagents.md>。
 

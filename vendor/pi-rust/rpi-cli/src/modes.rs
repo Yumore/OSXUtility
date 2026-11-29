@@ -18,18 +18,23 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::io::{BufRead, IsTerminal, Write};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::Mutex;
 
 use rpi_agent::events::AgentEvent;
 use rpi_ai::types::{AssistantMessage, Content, ImageContent, StopReason, UserMessage};
 use rpi_harness::agent_harness::{
-    AgentHarness, AgentLane, CompactionOutcome, CompactionResult, HarnessRunOutcome,
+    AgentHarness, AgentLane, CompactionOutcome, CompactionResult, HarnessRunOutcome, RunResult,
 };
-use rpi_harness::events::{HarnessEvent, RunEndOutcome};
+use rpi_harness::events::{HarnessEvent, RunEndOutcome, WatchHandle, WatchListener};
+use rpi_harness::result::HarnessResult;
 use rpi_harness::session::session::SessionEntryCommit;
 use rpi_harness::session::types::{
     BranchBounds, Entry, EntryCursor, EntryOrder, EntryQuery, LaneRecord, RecordQuery,
 };
+
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::args::Args;
 use crate::rpc::protocol as rpc_protocol;
@@ -56,6 +61,17 @@ pub fn outcome_exit_code(outcome: &HarnessRunOutcome) -> i32 {
     }
 }
 
+/// Batch modes use a Tokio task so the durable run future fits on Windows
+/// worker stacks even when the CLI is entered on the process main thread.
+fn spawn_batch_prompt(
+    lane: &Arc<dyn AgentLane>,
+    prompt: String,
+    images: Vec<ImageContent>,
+) -> tokio::task::JoinHandle<HarnessResult<RunResult>> {
+    let lane = Arc::clone(lane);
+    tokio::spawn(async move { lane.prompt_text(&prompt, images).await })
+}
+
 /// `print` mode: send the initial message (prompt text + inline `@file`
 /// expansions), then any follow-up messages, print the final assistant text,
 /// return the exit code. Mirrors TS `runPrintMode` (text).
@@ -66,41 +82,32 @@ pub async fn print(
     extra_messages: &[String],
     initial_images: Vec<ImageContent>,
 ) -> i32 {
+    print_to(
+        harness,
+        initial,
+        extra_messages,
+        initial_images,
+        std::io::stdout(),
+    )
+    .await
+}
+
+async fn print_to(
+    harness: &AgentHarness,
+    initial: Option<String>,
+    extra_messages: &[String],
+    initial_images: Vec<ImageContent>,
+    mut out: impl Write,
+) -> i32 {
     let lane: Arc<dyn AgentLane> = harness.lane("main");
 
     let mut last_exit = 0;
     let mut persistence_failed = false;
     let mut last_msg: Option<AssistantMessage> = None;
 
-    // The initial prompt (and its `@file` attachments) go in one user message;
-    // extra positionals are separate prompts (mirrors the TS loop).
-    let mut prompts: Vec<String> = Vec::new();
-    if let Some(init) = initial {
-        prompts.push(init);
-    }
-    for m in extra_messages {
-        prompts.push(m.clone());
-    }
-
-    if prompts.is_empty() {
-        // Nothing to do — print mode with no prompt is a no-op success.
-        return 0;
-    }
-
     let mut images = initial_images;
-    for prompt in prompts {
-        let run_lane = Arc::clone(&lane);
-        let run_images = std::mem::take(&mut images);
-        // Keep the harness future on a Tokio worker rather than the Windows
-        // process-main stack. The durable run future is intentionally large
-        // (it owns recovery, context, and settlement state); RPC already runs
-        // prompts on a worker, while print mode used to poll it directly and
-        // overflow the small process-main stack before the provider request.
-        let outcome = match tokio::spawn(
-            async move { run_lane.prompt_text(&prompt, run_images).await },
-        )
-        .await
-        {
+    for prompt in initial.into_iter().chain(extra_messages.iter().cloned()) {
+        let outcome = match spawn_batch_prompt(&lane, prompt, std::mem::take(&mut images)).await {
             Ok(outcome) => outcome,
             Err(error) => {
                 eprintln!("print run task failed: {error}");
@@ -120,11 +127,9 @@ pub async fn print(
         match outcome {
             Ok(result) => {
                 last_exit = outcome_exit_code(&result.outcome);
-                match &result.outcome {
+                last_msg = match result.outcome {
                     HarnessRunOutcome::Completed { final_message, .. }
-                    | HarnessRunOutcome::Aborted { final_message, .. } => {
-                        last_msg = Some(final_message.clone());
-                    }
+                    | HarnessRunOutcome::Aborted { final_message, .. } => Some(final_message),
                     HarnessRunOutcome::Failed {
                         error,
                         final_message,
@@ -142,12 +147,14 @@ pub async fn print(
                         } else {
                             eprintln!("run failed: {error:?}");
                         }
+                        None
                     }
                     HarnessRunOutcome::Suspended { .. } => {
                         eprintln!("run suspended (deferred) — resume is not supported in v1");
                         last_exit = 1;
+                        None
                     }
-                }
+                };
             }
             Err(e) => {
                 eprintln!("prompt rejected: {e}");
@@ -171,7 +178,6 @@ pub async fn print(
             }
             _ => {
                 let text = assistant_text(m);
-                let mut out = std::io::stdout();
                 let _ = out.write_all(text.as_bytes());
                 if !text.ends_with('\n') {
                     let _ = out.write_all(b"\n");
@@ -197,29 +203,52 @@ pub async fn json(
     initial: Option<String>,
     extra_messages: &[String],
     initial_images: Vec<ImageContent>,
-    mut agent_events: Option<tokio::sync::broadcast::Receiver<AgentEvent>>,
+    agent_events: Option<tokio::sync::broadcast::Receiver<AgentEvent>>,
+) -> i32 {
+    json_with_harness_events(
+        harness,
+        initial,
+        extra_messages,
+        initial_images,
+        agent_events,
+        Arc::new(emit_json_event),
+    )
+    .await
+}
+
+struct JsonHarnessSubscription(WatchHandle<()>);
+
+impl JsonHarnessSubscription {
+    fn start(harness: &AgentHarness, listener: WatchListener) -> Self {
+        let mut watch = harness.events().watch(|| ());
+        watch.start(listener);
+        Self(watch)
+    }
+}
+
+impl Drop for JsonHarnessSubscription {
+    fn drop(&mut self) {
+        self.0.unsubscribe();
+    }
+}
+
+async fn json_with_harness_events(
+    harness: &AgentHarness,
+    initial: Option<String>,
+    extra_messages: &[String],
+    initial_images: Vec<ImageContent>,
+    agent_events: Option<tokio::sync::broadcast::Receiver<AgentEvent>>,
+    on_harness_event: WatchListener,
 ) -> i32 {
     let lane: Arc<dyn AgentLane> = harness.lane("main");
-    let collected: Arc<Mutex<Vec<HarnessEvent>>> = Arc::new(Mutex::new(Vec::new()));
-    let collected_for_watch = collected.clone();
-
-    // A watch captures every event (RunStart fires inline during prompt_text,
-    // before a post-call listener could attach — same reason as the M5g test).
-    let mut watch = harness.events().watch(|| ());
-    watch.start(Arc::new(move |event: &HarnessEvent| {
-        // Emit each event live as JSON, and also buffer for the final summary.
-        emit_json_event(event);
-        collected_for_watch.lock().unwrap().push(event.clone());
-    }));
-    // Keep the watch alive for the whole run. Leaking is acceptable for a
-    // single-shot CLI process (the bus outlives this scope anyway).
-    std::mem::forget(watch);
+    // Register before prompting because RunStart is emitted inline.
+    let subscription = JsonHarnessSubscription::start(harness, on_harness_event);
 
     // The harness bus carries run lifecycle events; the agent receiver carries
     // the native fine-grained stream (turns, message deltas, and tools).
     let (agent_done_tx, mut agent_done_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-    let agent_event_task = agent_events.take().map(|mut rx| {
-        tokio::spawn(async move {
+    let agent_event_task = agent_events.map(|mut rx| {
+        AbortOnDropHandle::new(tokio::spawn(async move {
             let done_tx = agent_done_tx;
             loop {
                 match rx.recv().await {
@@ -234,24 +263,21 @@ pub async fn json(
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 }
             }
-        })
+        }))
     });
-
-    let mut prompts: Vec<String> = Vec::new();
-    if let Some(init) = initial {
-        prompts.push(init);
-    }
-    for m in extra_messages {
-        prompts.push(m.clone());
-    }
 
     let mut last_exit = 0;
     let mut persistence_failed = false;
     let mut final_outcome: Option<HarnessRunOutcome> = None;
 
     let mut images = initial_images;
-    for prompt in prompts {
-        match lane.prompt_text(&prompt, std::mem::take(&mut images)).await {
+    for prompt in initial.into_iter().chain(extra_messages.iter().cloned()) {
+        let task = spawn_batch_prompt(&lane, prompt, std::mem::take(&mut images));
+        let result = match AbortOnDropHandle::new(task).await {
+            Ok(result) => result.map_err(|error| error.to_string()),
+            Err(error) => Err(format!("JSON run task failed: {error}")),
+        };
+        let rejected = match result {
             Ok(result) => {
                 // The harness resolves after its run outcome, while the
                 // broadcast listener may still be scheduling the terminal
@@ -265,26 +291,13 @@ pub async fn json(
                 .await;
                 last_exit = outcome_exit_code(&result.outcome);
                 final_outcome = Some(result.outcome);
+                false
             }
-            Err(e) => {
-                // Emit a structured error line + exit.
-                let line = serde_json::json!({
-                    "type": "error",
-                    "error": e.to_string(),
-                });
-                println!("{line}");
-                for failure in lane.take_write_failures() {
-                    println!(
-                        "{}",
-                        serde_json::json!({"type":"error","kind":"session_write_failed","error":failure.message,"what":failure.what})
-                    );
-                }
-                if let Some(task) = agent_event_task {
-                    task.abort();
-                }
-                return 1;
+            Err(error) => {
+                println!("{}", serde_json::json!({"type": "error", "error": error}));
+                true
             }
-        }
+        };
         for failure in lane.take_write_failures() {
             persistence_failed = true;
             println!(
@@ -292,6 +305,14 @@ pub async fn json(
                 serde_json::json!({"type":"error","kind":"session_write_failed","error":failure.message,"what":failure.what})
             );
         }
+        if rejected {
+            return 1;
+        }
+    }
+    drop(subscription);
+    if let Some(task) = agent_event_task {
+        task.abort();
+        let _ = task.await;
     }
 
     // Terminal result summary.
@@ -320,9 +341,6 @@ pub async fn json(
         last_exit = 1;
     }
     println!("{result_line}");
-    if let Some(task) = agent_event_task {
-        task.abort();
-    }
     last_exit
 }
 
@@ -356,45 +374,107 @@ pub async fn rpc(
     oauth_snapshot: Option<Arc<rpi_extensions::RegistrySnapshot>>,
     message_updates: crate::args::RpcMessageUpdates,
 ) -> i32 {
-    rpc_with_durable(
+    rpc_with_durable_home(
         harness,
         agent_events.take(),
         model_catalog,
-        ui_dialog,
-        oauth_snapshot,
-        None,
-        message_updates,
-        false,
+        RpcOptions {
+            ui_dialog,
+            oauth_snapshot,
+            extension_session: None,
+            message_updates,
+            native_durable: false,
+            home: crate::config::AgentHome::process(),
+        },
     )
     .await
 }
 
-pub async fn rpc_with_durable(
+/// Runtime integrations and policy shared by the stdio and test RPC loops.
+pub struct RpcOptions {
+    pub ui_dialog: rpi_extensions::UiDialogMailbox,
+    pub oauth_snapshot: Option<Arc<rpi_extensions::RegistrySnapshot>>,
+    pub extension_session: Option<crate::session::ExtensionSessionCell>,
+    pub message_updates: crate::args::RpcMessageUpdates,
+    pub native_durable: bool,
+    pub home: crate::config::AgentHome,
+}
+
+/// [`rpc_with_durable`] with the session's explicit agent home, so RPC
+/// write/status commands operate on the same home as the running session.
+#[allow(clippy::too_many_arguments)]
+pub async fn rpc_with_durable_home(
     harness: &AgentHarness,
     mut agent_events: Option<tokio::sync::broadcast::Receiver<AgentEvent>>,
     model_catalog: Vec<rpi_ai::Model>,
-    ui_dialog: rpi_extensions::UiDialogMailbox,
-    oauth_snapshot: Option<Arc<rpi_extensions::RegistrySnapshot>>,
-    extension_session: Option<crate::session::ExtensionSessionCell>,
-    message_updates: crate::args::RpcMessageUpdates,
-    native_durable: bool,
+    options: RpcOptions,
 ) -> i32 {
     rpc_with_native_durable_io(
         harness,
         agent_events.take(),
         model_catalog,
-        ui_dialog,
-        oauth_snapshot,
-        extension_session,
-        message_updates,
-        native_durable,
+        options,
         crate::rpc::execution::lifecycle_enabled(
             std::env::var_os(crate::rpc::execution::LIFECYCLE_ENV).as_deref(),
         ),
+        RpcLifetime::default(),
         tokio::io::BufReader::new(tokio::io::stdin()),
         std::io::stdout(),
     )
     .await
+}
+
+#[cfg(unix)]
+pub(crate) async fn rpc_host_session<R, W>(
+    harness: &AgentHarness,
+    events: tokio::sync::broadcast::Receiver<AgentEvent>,
+    models: Vec<rpi_ai::Model>,
+    context: &crate::session::ReloadContext,
+    home: crate::config::AgentHome,
+    idle_timeout: Option<std::time::Duration>,
+    (input, output): (R, W),
+) where
+    R: tokio::io::AsyncBufRead + Unpin,
+    W: Write + Send + 'static,
+{
+    if let Some(reason) = crate::session::dispatch_session_event_async(
+        context,
+        rpi_plugin_sdk::EventTag::SessionStart,
+    )
+    .await
+    {
+        tracing::warn!("extension vetoed Host RPC SessionStart (advisory): {reason}");
+    }
+    let oauth_snapshot = context.extension_session.lock().unwrap().snapshot_arc();
+    rpc_with_native_durable_io(
+        harness,
+        Some(events),
+        models,
+        RpcOptions {
+            ui_dialog: context.ui_dialog.clone(),
+            oauth_snapshot,
+            extension_session: Some(context.extension_session.clone()),
+            message_updates: context.args.rpc_message_updates,
+            native_durable: context.args.native_durable,
+            home,
+        },
+        true,
+        RpcLifetime {
+            cancel_on_eof: true,
+            idle_timeout,
+        },
+        input,
+        output,
+    )
+    .await;
+    if let Some(reason) = crate::session::dispatch_session_event_async(
+        context,
+        rpi_plugin_sdk::EventTag::SessionShutdown,
+    )
+    .await
+    {
+        tracing::warn!("extension vetoed Host RPC SessionShutdown (ignored, closing): {reason}");
+    }
 }
 
 /// Opt-in, payload-free stage markers. An unmatched begin identifies an
@@ -510,28 +590,35 @@ where
         harness,
         agent_events,
         model_catalog,
-        ui_dialog,
-        oauth_snapshot,
-        extension_session,
-        message_updates,
-        false,
+        RpcOptions {
+            ui_dialog,
+            oauth_snapshot,
+            extension_session,
+            message_updates,
+            native_durable: false,
+            home: crate::config::AgentHome::process(),
+        },
         true,
+        RpcLifetime::default(),
         input,
         output,
     )
     .await
 }
 
+#[derive(Default)]
+struct RpcLifetime {
+    cancel_on_eof: bool,
+    idle_timeout: Option<std::time::Duration>,
+}
+
 async fn rpc_with_native_durable_io<R, W>(
     harness: &AgentHarness,
     mut agent_events: Option<tokio::sync::broadcast::Receiver<AgentEvent>>,
     model_catalog: Vec<rpi_ai::Model>,
-    ui_dialog: rpi_extensions::UiDialogMailbox,
-    oauth_snapshot: Option<Arc<rpi_extensions::RegistrySnapshot>>,
-    extension_session: Option<crate::session::ExtensionSessionCell>,
-    message_updates: crate::args::RpcMessageUpdates,
-    native_durable: bool,
+    options: RpcOptions,
     correlated_execution: bool,
+    lifetime: RpcLifetime,
     mut input: R,
     output: W,
 ) -> i32
@@ -539,6 +626,14 @@ where
     R: tokio::io::AsyncBufRead + Unpin,
     W: Write + Send + 'static,
 {
+    let RpcOptions {
+        ui_dialog,
+        oauth_snapshot,
+        extension_session,
+        message_updates,
+        native_durable,
+        home,
+    } = options;
     let phase_diagnostics =
         std::env::var_os("RPI_RPC_DIAGNOSTICS").is_some_and(|value| value != "0");
     let setup_timing = RpcPhaseTiming::start(phase_diagnostics, "setup_to_ready_enqueue");
@@ -686,8 +781,10 @@ where
     let run_active = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut run_task: Option<OwnedRpcRun> = None;
     let mut run_cancel = tokio_util::sync::CancellationToken::new();
-    let mut cancel_on_exit = false;
+    let mut run_stop = tokio_util::sync::CancellationToken::new();
+    let mut cancel_on_exit = lifetime.cancel_on_eof;
     let mut native_shutdown_reconciled = false;
+    let mut exit_code = 0;
 
     let binding = match rpi_harness::session::SessionValues::load(harness.session()).await {
         Ok(values) => crate::resource_selection::binding_state(&values),
@@ -696,6 +793,7 @@ where
             return 1;
         }
     };
+    let package_commands = crate::resource_selection::package_commands(harness);
     let mut ready = rpc_protocol::ready(message_updates);
     // Advertise active semantics, not merely support. Legacy clients must not
     // receive autonomous settlements that can clear another request's admission.
@@ -740,15 +838,41 @@ where
     events_ready.cancel();
     setup_timing.finish();
 
-    loop {
-        let incoming = tokio::select! {
-            _ = writer_failed.cancelled() => {
-                cancel_on_exit = true;
-                break;
+    'requests: loop {
+        // Keep the frame reader pinned while reaping tasks. A partial frame has
+        // already consumed bytes and must survive a settlement notification.
+        let incoming = crate::rpc::framing::read_frame(&mut input);
+        tokio::pin!(incoming);
+        let idle_timeout = lifetime.idle_timeout;
+        let line = loop {
+            let idle = run_task.is_none() && command_tasks.is_empty();
+            tokio::select! {
+                biased;
+                _ = writer_failed.cancelled() => {
+                    cancel_on_exit = true;
+                    break 'requests;
+                }
+                line = &mut incoming => break line,
+                result = async { run_task.as_mut().unwrap().await }, if idle_timeout.is_some() && run_task.is_some() => {
+                    run_task = None;
+                    if let Err(error) = result {
+                        eprintln!("[rpi] rpc prompt task failed: {error}");
+                        exit_code = 1;
+                    }
+                }
+                _ = async { command_tasks.last_mut().unwrap().await }, if idle_timeout.is_some() && !command_tasks.is_empty() => {
+                    command_tasks.pop();
+                }
+                _ = async { tokio::time::sleep(idle_timeout.unwrap()).await }, if idle_timeout.is_some() && idle => {
+                    write_line(&stdout, &serde_json::json!({
+                        "type": "host_idle_timeout",
+                        "idleTimeoutSeconds": idle_timeout.unwrap().as_secs(),
+                    })).await;
+                    break 'requests;
+                }
             }
-            line = crate::rpc::framing::read_frame(&mut input) => line,
         };
-        let line = match incoming {
+        let line = match line {
             Ok(Some(line)) => line,
             Ok(None) => break, // EOF
             Err(error) => {
@@ -990,7 +1114,22 @@ where
                 .await;
                 break;
             }
-            "prompt" | "resume_pending" | "compact" => {
+            "prompt" | "resume_pending" | "compact" | "invoke_package_command" => {
+                let msg = if kind == "invoke_package_command" {
+                    match package_commands.render(&msg) {
+                        Ok(prompt) => serde_json::json!({"type":"prompt", "message":prompt}),
+                        Err(error) => {
+                            write_line(
+                                &stdout,
+                                &rpc_protocol::response(Some(id), &kind, Err(error)),
+                            )
+                            .await;
+                            continue;
+                        }
+                    }
+                } else {
+                    msg
+                };
                 let resume = kind == "resume_pending";
                 let compact = kind == "compact";
                 if run_active.swap(true, std::sync::atomic::Ordering::AcqRel) {
@@ -1009,8 +1148,10 @@ where
                     let _ = task.await;
                 }
                 run_cancel = tokio_util::sync::CancellationToken::new();
+                run_stop = tokio_util::sync::CancellationToken::new();
                 owner.run_cancel = run_cancel.clone();
                 let cancel_task = run_cancel.clone();
+                let stop_task = run_stop.clone();
                 // Resuming spends the tokens the interrupted run never did, so it
                 // only proceeds when recovery actually left a pending run.
                 if resume && !lane.has_pending_resume().await {
@@ -1027,6 +1168,7 @@ where
                     continue;
                 }
                 let lane_task = Arc::clone(&lane);
+                let harness_task = harness.clone();
                 let out_task = stdout.clone();
                 let active_task = Arc::clone(&run_active);
                 let flush_events = execution_observer.clone();
@@ -1072,7 +1214,8 @@ where
                             }
                         };
                         let execution_request =
-                            rpi_harness::execution::ExecutionRequest::new(id.clone());
+                            rpi_harness::execution::ExecutionRequest::new(id.clone())
+                                .with_admission_cancellation(stop_task);
                         let pending_settlement =
                             crate::rpc::execution::PendingSettlement::new(out_task.failure());
                         write_line(
@@ -1103,9 +1246,11 @@ where
                             }
                             let result = execution_request
                                 .scope(rpc_compact_cancellable(
+                                    &harness_task,
                                     &lane_task,
                                     instructions,
                                     cancel_task,
+                                    &execution_request,
                                 ))
                                 .await;
                             if result
@@ -1133,11 +1278,22 @@ where
                             result
                         } else if resume {
                             execution_request
-                                .scope(rpc_resume_cancellable(&lane_task, cancel_task))
+                                .scope(rpc_resume_cancellable(
+                                    &harness_task,
+                                    &lane_task,
+                                    cancel_task,
+                                    &execution_request,
+                                ))
                                 .await
                         } else {
                             execution_request
-                                .scope(rpc_prompt_cancellable(&lane_task, content, cancel_task))
+                                .scope(rpc_prompt_cancellable(
+                                    &harness_task,
+                                    &lane_task,
+                                    content,
+                                    cancel_task,
+                                    &execution_request,
+                                ))
                                 .await
                         };
                         execute_timing.finish();
@@ -1157,7 +1313,10 @@ where
                                     .map(str::to_owned);
                                 (outcome.clone(), outcome == "aborted", error)
                             }
-                            Err(error) if outcome_cancel.is_cancelled() => {
+                            Err(error)
+                                if outcome_cancel.is_cancelled()
+                                    || execution_request.admission_cancelled() =>
+                            {
                                 ("aborted".to_string(), true, Some(error.clone()))
                             }
                             Err(ref error) => ("failed".to_string(), false, Some(error.clone())),
@@ -1221,6 +1380,16 @@ where
         }
 
         let result = match kind.as_str() {
+            "stop_run" => {
+                // Fence a pending admission before inspecting the active slot.
+                // The harness signals an admitted run and preserves its queues.
+                run_stop.cancel();
+                let stopped = harness.stop_preserving_queue();
+                run_cancel.cancel();
+                stopped
+                    .map(|_| serde_json::json!({"stopped": true}))
+                    .map_err(|error| error.to_string())
+            }
             "abort" if run_active.load(std::sync::atomic::Ordering::Acquire) => {
                 // Keep wrapper cancellation for pre-admission aborts, but signal
                 // an admitted harness run before retiring external broker waiters.
@@ -1286,6 +1455,7 @@ where
                 }
             }
             "get_state" => Ok(rpc_get_state(&lane, harness).await),
+            "list_package_commands" => Ok(package_commands.list()),
             "get_commands" => {
                 let mut data = rpc_get_commands(oauth_snapshot.as_deref());
                 if native_durable {
@@ -1320,14 +1490,18 @@ where
             "clear_queue" => rpc_clear_queue(&lane).await,
             "navigate" => rpc_navigate(&lane, &msg, extension_session.as_ref()).await,
             "get_available_models" => Ok(rpc_get_available_models(&model_catalog)),
-            "get_auth_status" => Ok(rpc_get_auth_status(&model_catalog, oauth_snapshot.as_ref())),
+            "get_auth_status" => Ok(rpc_get_auth_status(
+                &model_catalog,
+                oauth_snapshot.as_ref(),
+                &home,
+            )),
             "get_provider_models" => rpc_get_provider_models(&msg).await,
             "test_provider_config" => rpc_test_provider_config(&msg).await,
-            "oauth" => rpc_oauth(&oauth_snapshot, &msg),
-            "set_api_key" => rpc_set_api_key(&msg).await,
-            "set_provider_config" => rpc_set_provider_config(&msg),
-            "update_provider_config" => rpc_update_provider_config(&msg),
-            "delete_provider_config" => rpc_delete_provider_config(&msg),
+            "oauth" => rpc_oauth(&oauth_snapshot, &msg, &home),
+            "set_api_key" => rpc_set_api_key(&msg, &home).await,
+            "set_provider_config" => rpc_set_provider_config(&msg, &home),
+            "update_provider_config" => rpc_update_provider_config(&msg, &home),
+            "delete_provider_config" => rpc_delete_provider_config(&msg, &home),
             "set_model" if run_active.load(std::sync::atomic::Ordering::Acquire) => {
                 Err("cannot set model while a run or prompt validation is active".into())
             }
@@ -1344,9 +1518,9 @@ where
         write_line(&stdout, &response).await;
     }
 
-    // EOF closes the input half of the protocol, not an accepted prompt.
-    // There can be no more dialog answers, so release approvals, then await the
-    // run before SessionShutdown can unload plugins or the runtime exits.
+    // Stdio supports draining an accepted prompt after EOF. A Host socket
+    // belongs to one TUI, so disconnect cancels that session's run.
+    // Release approvals and await settlement before tearing down the session.
     ui_dialog.detach();
     if cancel_on_exit && !(native_durable && native_shutdown_reconciled) {
         run_cancel.cancel();
@@ -1361,7 +1535,6 @@ where
     for task in command_tasks {
         let _ = task.await;
     }
-    let mut exit_code = 0;
     // A broken transport during healthy EOF waiting must still cancel the run.
     if let Some(mut task) = run_task {
         let result = tokio::select! {
@@ -1654,39 +1827,67 @@ async fn rpc_configure_file_io(
     Ok(serde_json::json!({"readText": read_text, "writeText": write_text}))
 }
 
-/// Cancellation is delivered even if abort/stop arrives before prompt_text has
-/// registered a run. Once active, await its normal aborted outcome and cleanup.
-async fn rpc_prompt_cancellable(
+/// Stop an unadmitted RPC operation or keep driving an admitted one to settlement.
+async fn rpc_run_cancellable(
+    harness: &AgentHarness,
     lane: &Arc<dyn AgentLane>,
-    content: crate::rpc::prompt_content::ParsedPrompt,
     cancel: tokio_util::sync::CancellationToken,
-) -> Result<serde_json::Value, String> {
+    execution_request: &rpi_harness::execution::ExecutionRequest,
+    operation: impl std::future::Future<Output = Result<serde_json::Value, String>>,
+) -> Result<
+    (
+        serde_json::Value,
+        Option<rpi_harness::agent_harness::AbortResult>,
+    ),
+    String,
+> {
     if cancel.is_cancelled() {
         return Err("Operation aborted".into());
     }
-    let prompt = rpc_prompt_content(lane, content);
-    tokio::pin!(prompt);
+    tokio::pin!(operation);
     tokio::select! {
         biased;
         _ = cancel.cancelled() => {
-            // `abort()` reclaims the queue atomically. The entries are not
-            // dropped: they ride back on the settlement so the client can
-            // restore what the user staged while the run was in flight.
-            match lane.abort().await {
-                Ok(reclaimed) => prompt.await.map(|mut value| {
-                    if let Some(object) = value.as_object_mut() {
-                        object.insert(
-                            "reclaimed".to_string(),
-                            reclaimed_payload(&reclaimed),
-                        );
-                    }
-                    value
-                }),
-                Err(_) => Err("Operation aborted".to_string()),
+            if execution_request.admission_cancelled() {
+                if execution_request.last_execution().is_none() {
+                    return Err("Operation aborted".into());
+                }
+                // Stop already signalled the admitted run. Drive its cleanup
+                // without calling the queue-reclaiming abort path.
+                return operation.await.map(|value| (value, None));
             }
+            if !harness.active_operation_snapshot().is_some_and(|run| run.lane == "main") {
+                return Err("Operation aborted".into());
+            }
+            // The operation can hold the message-write gate across storage I/O.
+            // Keep polling it while abort waits to acquire that same gate.
+            let (abort, result) = tokio::join!(biased; lane.abort(), &mut operation);
+            Ok((result?, abort.ok()))
         }
-        result = &mut prompt => result,
+        result = &mut operation => result.map(|value| (value, None)),
     }
+}
+
+async fn rpc_prompt_cancellable(
+    harness: &AgentHarness,
+    lane: &Arc<dyn AgentLane>,
+    content: crate::rpc::prompt_content::ParsedPrompt,
+    cancel: tokio_util::sync::CancellationToken,
+    execution_request: &rpi_harness::execution::ExecutionRequest,
+) -> Result<serde_json::Value, String> {
+    let (mut value, reclaimed) = rpc_run_cancellable(
+        harness,
+        lane,
+        cancel,
+        execution_request,
+        rpc_prompt_content(lane, content),
+    )
+    .await?;
+    // Return the atomically reclaimed queue so the client can restore it.
+    if let (Some(reclaimed), Some(object)) = (reclaimed, value.as_object_mut()) {
+        object.insert("reclaimed".to_string(), reclaimed_payload(&reclaimed));
+    }
+    Ok(value)
 }
 
 /// Reclaimed queue entries from an abort, for replies that also settle a run.
@@ -1703,9 +1904,11 @@ fn reclaimed_payload(result: &rpi_harness::agent_harness::AbortResult) -> serde_
 /// call on the summary, so it takes the same single-run slot and reports the
 /// same settlement shape a prompt does.
 async fn rpc_compact_cancellable(
+    harness: &AgentHarness,
     lane: &Arc<dyn AgentLane>,
     instructions: Option<String>,
     cancel: tokio_util::sync::CancellationToken,
+    execution_request: &rpi_harness::execution::ExecutionRequest,
 ) -> Result<serde_json::Value, String> {
     let compact = async {
         match lane.compact(instructions.as_deref()).await {
@@ -1713,15 +1916,9 @@ async fn rpc_compact_cancellable(
             Err(error) => Err(error.to_string()),
         }
     };
-    tokio::pin!(compact);
-    tokio::select! {
-        biased;
-        _ = cancel.cancelled() => {
-            let _ = lane.abort().await;
-            compact.await
-        }
-        result = &mut compact => result,
-    }
+    rpc_run_cancellable(harness, lane, cancel, execution_request, compact)
+        .await
+        .map(|(value, _)| value)
 }
 
 /// Reduce a compaction result to what a client needs: the verdict, and a line
@@ -1772,8 +1969,10 @@ pub(crate) fn compaction_json(result: &CompactionResult) -> serde_json::Value {
 /// `Ok(None)` from the lane means there was nothing to resume: the run is
 /// reported as `skipped` so the client can settle without inventing an outcome.
 async fn rpc_resume_cancellable(
+    harness: &AgentHarness,
     lane: &Arc<dyn AgentLane>,
     cancel: tokio_util::sync::CancellationToken,
+    execution_request: &rpi_harness::execution::ExecutionRequest,
 ) -> Result<serde_json::Value, String> {
     let resume = async {
         match lane.resume_pending().await {
@@ -1791,15 +1990,9 @@ async fn rpc_resume_cancellable(
             Err(error) => Err(error.to_string()),
         }
     };
-    tokio::pin!(resume);
-    tokio::select! {
-        biased;
-        _ = cancel.cancelled() => {
-            let _ = lane.abort().await;
-            resume.await
-        }
-        result = &mut resume => result,
-    }
+    rpc_run_cancellable(harness, lane, cancel, execution_request, resume)
+        .await
+        .map(|(value, _)| value)
 }
 
 pub(crate) fn rpc_outcome_str(
@@ -1849,7 +2042,10 @@ async fn rpc_prompt_content(
     )
 }
 
-async fn rpc_get_state(lane: &Arc<dyn AgentLane>, harness: &AgentHarness) -> serde_json::Value {
+pub(crate) async fn rpc_get_state(
+    lane: &Arc<dyn AgentLane>,
+    harness: &AgentHarness,
+) -> serde_json::Value {
     let model = lane.get_model().await.ok();
     let thinking = lane
         .get_thinking_level()
@@ -1907,7 +2103,7 @@ async fn rpc_get_state(lane: &Arc<dyn AgentLane>, harness: &AgentHarness) -> ser
     })
 }
 
-fn rpc_now_ms() -> i64 {
+pub(crate) fn rpc_now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as i64)
@@ -1930,7 +2126,7 @@ fn rpc_message_text(value: &serde_json::Value) -> String {
         .join("\n")
 }
 
-async fn rpc_get_history(
+pub(crate) async fn rpc_get_history(
     lane: &Arc<dyn AgentLane>,
     harness: &AgentHarness,
     msg: &serde_json::Value,
@@ -2182,52 +2378,11 @@ async fn rpc_get_stats(
     harness: &AgentHarness,
 ) -> Result<serde_json::Value, String> {
     let stats = lane.get_stats().await.map_err(|error| error.to_string())?;
-    // Filter before cloning/hydrating; legacy streaming progress is unrelated.
-    let mut records = Vec::new();
-    for record_type in [
-        "operation_started",
-        "operation_finished",
-        "retry_pending",
-        "usage",
-    ] {
-        records.extend(
-            harness
-                .session()
-                .find_records(&RecordQuery {
-                    lane: Some(lane.name().to_string()),
-                    record_type: Some(record_type),
-                    order: Some(EntryOrder::OldestFirst),
-                    ..Default::default()
-                })
-                .await
-                .map_err(|error| error.to_string())?,
-        );
-    }
-    records.sort_unstable_by_key(LaneRecord::seq);
-    let mut operation_counts = std::collections::BTreeMap::<String, u64>::new();
-    for record in &records {
-        let kind = match record {
-            LaneRecord::OperationStarted(started) => {
-                let key = started.intent.kind();
-                *operation_counts.entry(key.to_string()).or_default() += 1;
-                if matches!(
-                    &started.intent,
-                    rpi_harness::session::types::OperationIntent::Run {
-                        resume_data: Some(_),
-                        ..
-                    }
-                ) {
-                    *operation_counts.entry("resume".to_string()).or_default() += 1;
-                }
-                continue;
-            }
-            LaneRecord::OperationFinished(_) => "operation_finished",
-            LaneRecord::RetryPending(_) => "retry_pending",
-            LaneRecord::Usage(_) => "usage",
-            _ => continue,
-        };
-        *operation_counts.entry(kind.to_string()).or_default() += 1;
-    }
+    let operation_counts = harness
+        .session()
+        .operation_counts(lane.name())
+        .await
+        .map_err(|error| error.to_string())?;
     let count = |name: &str| operation_counts.get(name).copied().unwrap_or_default();
     let model = lane.get_model().await.ok();
     let input = stats.cached_tokens + stats.uncached_tokens;
@@ -2492,9 +2647,8 @@ async fn rpc_navigate(
 
 /// How full the model's context is, measured the way compaction measures it.
 ///
-/// The branch is projected into model input first (that is what applies a
-/// compaction boundary), so the number matches what the next provider call will
-/// actually send rather than how many messages the transcript happens to hold.
+/// The estimate uses the active compaction boundary and adjusts provider usage
+/// for tools whose result bodies expire before the next request.
 async fn rpc_context_usage(lane: &Arc<dyn AgentLane>, harness: &AgentHarness) -> serde_json::Value {
     use rpi_harness::compaction::{build_session_context, estimate_context_tokens};
     use rpi_harness::session::types::{BranchBounds, EntryOrder, EntryQuery};
@@ -2542,9 +2696,10 @@ async fn rpc_context_usage(lane: &Arc<dyn AgentLane>, harness: &AgentHarness) ->
         "reserveTokens": settings.reserve_tokens,
         "keepRecentTokens": settings.keep_recent_tokens,
         "compactionEnabled": settings.enabled,
-        // False once a real provider usage report backs the number; until then
-        // it is a character-based estimate.
-        "estimated": estimate.last_usage_index.is_none(),
+        // A correction for expired bodies estimates the difference from the
+        // last measured request using the local token heuristic.
+        "estimated": estimate.last_usage_index.is_none()
+            || estimate.tokens != estimate.usage_tokens.saturating_add(estimate.trailing_tokens),
         "trailingTokens": estimate.trailing_tokens,
     })
 }
@@ -2571,7 +2726,7 @@ fn page_window(
 /// Read-only snapshot of the current branch, oldest first. Messages are
 /// projected with the same `AgentMessage` encoding the event stream uses, so a
 /// client can render a transcript without understanding session entries.
-async fn rpc_get_messages(
+pub(crate) async fn rpc_get_messages(
     lane: &Arc<dyn AgentLane>,
     harness: &AgentHarness,
     msg: &serde_json::Value,
@@ -2662,7 +2817,7 @@ async fn rpc_get_messages(
     }))
 }
 
-fn rpc_project_transcript(
+pub(crate) fn rpc_project_transcript(
     entries: Vec<rpi_harness::session::types::Entry>,
 ) -> Result<Vec<(String, serde_json::Value)>, String> {
     use rpi_harness::session::types::Entry;
@@ -2691,11 +2846,14 @@ fn rpc_project_transcript(
     Ok(items)
 }
 
-fn rpc_auth_provider_ids(model_catalog: &[rpi_ai::Model]) -> std::collections::BTreeSet<String> {
+fn rpc_auth_provider_ids(
+    model_catalog: &[rpi_ai::Model],
+    home: &crate::config::AgentHome,
+) -> std::collections::BTreeSet<String> {
     let mut providers =
         std::collections::BTreeSet::from(["anthropic".to_string(), "openai".to_string()]);
     providers.extend(model_catalog.iter().map(|model| model.provider.clone()));
-    if let Ok(models) = crate::config::load_models_config() {
+    if let Ok(models) = home.models_config() {
         providers.extend(models.providers.keys().cloned());
     }
     providers
@@ -2704,9 +2862,10 @@ fn rpc_auth_provider_ids(model_catalog: &[rpi_ai::Model]) -> std::collections::B
 fn rpc_get_auth_status(
     model_catalog: &[rpi_ai::Model],
     oauth_snapshot: Option<&Arc<rpi_extensions::RegistrySnapshot>>,
+    home: &crate::config::AgentHome,
 ) -> serde_json::Value {
-    let store = crate::config::read_auth().unwrap_or_default();
-    let models = crate::config::load_models_config().unwrap_or_default();
+    let store = home.read_auth().unwrap_or_default();
+    let models = home.models_config().unwrap_or_default();
     let manifests = oauth_snapshot.map_or_else(Vec::new, |snapshot| {
         snapshot
             .providers()
@@ -2715,7 +2874,7 @@ fn rpc_get_auth_status(
             .collect()
     });
     let auth_states = crate::credentials::statuses(&models, &store, &manifests);
-    let providers = rpc_auth_provider_ids(model_catalog)
+    let providers = rpc_auth_provider_ids(model_catalog, home)
         .into_iter()
         .map(|provider| {
             let credential = store.get(&provider);
@@ -2744,6 +2903,7 @@ fn rpc_get_auth_status(
 fn rpc_oauth(
     snapshot: &Option<Arc<rpi_extensions::RegistrySnapshot>>,
     msg: &serde_json::Value,
+    home: &crate::config::AgentHome,
 ) -> Result<serde_json::Value, String> {
     let snapshot = snapshot
         .as_ref()
@@ -2774,7 +2934,7 @@ fn rpc_oauth(
                 .credential()
                 .map_err(|_| "OAuth provider returned an invalid credential".to_string())?
                 .ok_or_else(|| "OAuth provider returned no credential".to_string())?;
-            crate::config::upsert_oauth_token(
+            home.upsert_oauth_token(
                 provider,
                 credential.access,
                 credential.refresh,
@@ -2853,10 +3013,13 @@ async fn rpc_test_provider_config(msg: &serde_json::Value) -> Result<serde_json:
         required("apiKey")?,
     )
     .await?;
-    Ok(serde_json::to_value(result).map_err(|error| error.to_string())?)
+    serde_json::to_value(result).map_err(|error| error.to_string())
 }
 
-fn rpc_set_provider_config(msg: &serde_json::Value) -> Result<serde_json::Value, String> {
+fn rpc_set_provider_config(
+    msg: &serde_json::Value,
+    home: &crate::config::AgentHome,
+) -> Result<serde_json::Value, String> {
     let required = |name: &str| {
         msg.get(name)
             .and_then(serde_json::Value::as_str)
@@ -2883,15 +3046,17 @@ fn rpc_set_provider_config(msg: &serde_json::Value) -> Result<serde_json::Value,
     let supports_images = msg
         .get("supportsImages")
         .and_then(serde_json::Value::as_bool);
-    crate::config::add_provider(
+    home.add_provider(
         provider,
         api,
         base_url,
         api_key,
-        model_id,
-        model_name,
-        context_window,
-        max_tokens,
+        crate::config::ProviderModelConfig {
+            id: model_id,
+            name: model_name,
+            context_window,
+            max_tokens,
+        },
         supports_images,
     )?;
     Ok(serde_json::json!({
@@ -2902,7 +3067,10 @@ fn rpc_set_provider_config(msg: &serde_json::Value) -> Result<serde_json::Value,
     }))
 }
 
-fn rpc_update_provider_config(msg: &serde_json::Value) -> Result<serde_json::Value, String> {
+fn rpc_update_provider_config(
+    msg: &serde_json::Value,
+    home: &crate::config::AgentHome,
+) -> Result<serde_json::Value, String> {
     let required = |name: &str| {
         msg.get(name)
             .and_then(serde_json::Value::as_str)
@@ -2922,15 +3090,17 @@ fn rpc_update_provider_config(msg: &serde_json::Value) -> Result<serde_json::Val
     let api = required("api")?;
     let base_url = required("baseUrl")?;
     let model_id = required("modelId")?;
-    crate::config::update_provider(
+    home.update_provider(
         provider,
         api,
         base_url,
         msg.get("apiKey").and_then(serde_json::Value::as_str),
-        model_id,
-        msg.get("modelName").and_then(serde_json::Value::as_str),
-        positive_integer("contextWindow")?,
-        positive_integer("maxOutputTokens")?,
+        crate::config::ProviderModelConfig {
+            id: model_id,
+            name: msg.get("modelName").and_then(serde_json::Value::as_str),
+            context_window: positive_integer("contextWindow")?,
+            max_tokens: positive_integer("maxOutputTokens")?,
+        },
         msg.get("supportsImages")
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false),
@@ -2942,21 +3112,27 @@ fn rpc_update_provider_config(msg: &serde_json::Value) -> Result<serde_json::Val
     }))
 }
 
-fn rpc_delete_provider_config(msg: &serde_json::Value) -> Result<serde_json::Value, String> {
+fn rpc_delete_provider_config(
+    msg: &serde_json::Value,
+    home: &crate::config::AgentHome,
+) -> Result<serde_json::Value, String> {
     let provider = msg
         .get("provider")
         .and_then(serde_json::Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "delete_provider_config requires provider".to_string())?;
-    crate::config::delete_provider(provider)?;
+    home.delete_provider(provider)?;
     Ok(serde_json::json!({
         "provider": provider,
         "requiresRestart": true,
     }))
 }
 
-async fn rpc_set_api_key(msg: &serde_json::Value) -> Result<serde_json::Value, String> {
+async fn rpc_set_api_key(
+    msg: &serde_json::Value,
+    home: &crate::config::AgentHome,
+) -> Result<serde_json::Value, String> {
     let provider = msg
         .get("provider")
         .and_then(serde_json::Value::as_str)
@@ -2969,7 +3145,7 @@ async fn rpc_set_api_key(msg: &serde_json::Value) -> Result<serde_json::Value, S
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "set_api_key requires a non-empty apiKey".to_string())?;
-    crate::config::upsert_credential(
+    home.upsert_credential(
         provider,
         crate::config::Credential::ApiKey {
             key: Some(api_key.to_string()),
@@ -2985,7 +3161,7 @@ async fn rpc_set_api_key(msg: &serde_json::Value) -> Result<serde_json::Value, S
     }))
 }
 
-fn rpc_get_available_models(catalog: &[rpi_ai::Model]) -> serde_json::Value {
+pub(crate) fn rpc_get_available_models(catalog: &[rpi_ai::Model]) -> serde_json::Value {
     let models = catalog
         .iter()
         .map(crate::rpc::protocol::model_descriptor)
@@ -2993,7 +3169,9 @@ fn rpc_get_available_models(catalog: &[rpi_ai::Model]) -> serde_json::Value {
     serde_json::json!({"models": models})
 }
 
-async fn rpc_get_available_thinking_levels(lane: &Arc<dyn AgentLane>) -> serde_json::Value {
+pub(crate) async fn rpc_get_available_thinking_levels(
+    lane: &Arc<dyn AgentLane>,
+) -> serde_json::Value {
     let levels = lane
         .get_model()
         .await
@@ -3112,7 +3290,7 @@ async fn rpc_set_model(
         .iter()
         .find(|m| {
             m.id.eq_ignore_ascii_case(id)
-                && provider.map_or(true, |provider| m.provider.eq_ignore_ascii_case(provider))
+                && provider.is_none_or(|provider| m.provider.eq_ignore_ascii_case(provider))
         })
         .cloned()
         .ok_or_else(|| format!("unknown model: {id}"))?;
@@ -3120,7 +3298,7 @@ async fn rpc_set_model(
     Ok(serde_json::json!({"modelId": id, "provider": provider}))
 }
 
-async fn rpc_set_thinking_level(
+pub(crate) async fn rpc_set_thinking_level(
     lane: &Arc<dyn AgentLane>,
     msg: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -3201,6 +3379,15 @@ fn run_end_outcome_str(o: RunEndOutcome) -> &'static str {
     }
 }
 
+/// Initial input and appearance for an interactive session.
+pub struct InteractiveStartup<'a> {
+    pub initial: Option<String>,
+    pub extra_messages: &'a [String],
+    pub initial_images: Vec<ImageContent>,
+    pub theme: Option<&'a str>,
+    pub no_themes: bool,
+}
+
 /// `interactive` mode: uses TUI if terminal supports it, falls back to minimal REPL.
 ///
 /// `event_rx` carries the live `AgentEvent` stream (drained by the TUI to
@@ -3214,12 +3401,29 @@ pub async fn interactive(
     event_rx: Option<tokio::sync::broadcast::Receiver<rpi_agent::AgentEvent>>,
     args: &Args,
     model_catalog: Vec<rpi_ai::Model>,
-    initial: Option<String>,
-    extra_messages: &[String],
-    initial_images: Vec<ImageContent>,
-    theme: Option<&str>,
-    no_themes: bool,
+    startup: InteractiveStartup<'_>,
     reload_context: &crate::session::ReloadContext,
+) -> i32 {
+    Box::pin(interactive_with_terminal(
+        harness,
+        event_rx,
+        args,
+        model_catalog,
+        startup,
+        reload_context,
+        crate::interactive_tui::InteractiveTerminal::Process,
+    ))
+    .await
+}
+
+pub(crate) async fn interactive_with_terminal(
+    harness: &AgentHarness,
+    event_rx: Option<tokio::sync::broadcast::Receiver<rpi_agent::AgentEvent>>,
+    args: &Args,
+    model_catalog: Vec<rpi_ai::Model>,
+    startup: InteractiveStartup<'_>,
+    reload_context: &crate::session::ReloadContext,
+    terminal: crate::interactive_tui::InteractiveTerminal,
 ) -> i32 {
     // ---- Session lifecycle (P1): BeforeTuiStart ----
     // `BeforeTuiStart`: extensions may prepare (connect a server, load a
@@ -3233,7 +3437,10 @@ pub async fn interactive(
     )
     .await
     {
-        eprintln!("[rpi] startup vetoed by extension: {reason}");
+        terminal.report(
+            &format!("[rpi] startup vetoed by extension: {reason}"),
+            true,
+        );
         return crate::app::EXIT_VETOED;
     }
 
@@ -3241,21 +3448,18 @@ pub async fn interactive(
     let force_tui = std::env::var("RPI_FORCE_TUI")
         .map(|v| v == "1")
         .unwrap_or(false);
-    let code = if force_tui || crate::interactive_tui::is_tui_supported() {
+    let code = if terminal.is_host() || force_tui || crate::interactive_tui::is_tui_supported() {
         // Use TUI-based interactive mode. The TUI future is intentionally
         // heap-allocated: its large state machine otherwise overflows the
         // default Windows main-thread stack before its body starts polling.
-        Box::pin(crate::interactive_tui::interactive_tui(
+        Box::pin(crate::interactive_tui::interactive_tui_with_terminal(
             harness,
             event_rx,
             args,
             model_catalog,
-            initial,
-            extra_messages,
-            initial_images,
-            theme,
-            no_themes,
+            startup,
             reload_context,
+            terminal,
         ))
         .await
     } else {
@@ -3264,7 +3468,14 @@ pub async fn interactive(
         for notice in &reload_context.startup_notices {
             eprintln!("note: {notice}");
         }
-        interactive_repl(harness, args, initial, extra_messages, initial_images).await
+        interactive_repl(
+            harness,
+            args,
+            startup.initial,
+            startup.extra_messages,
+            startup.initial_images,
+        )
+        .await
     };
 
     // `SessionShutdown`: the interactive session closed (TUI/REPL returned) —
@@ -3425,6 +3636,55 @@ mod tests {
         AssistantMessage, Content, StopReason, TextContent, TextContentType, Usage,
     };
     use rpi_harness::session::types::OperationError;
+
+    #[tokio::test]
+    async fn json_batch_releases_subscriptions_between_invocations() {
+        use rpi_ai::providers::faux::{FauxProvider, FauxScript};
+
+        let provider = FauxProvider::new(
+            FauxScript::new()
+                .with_text("one")
+                .with_text("two")
+                .with_text("three"),
+        );
+        let (agent_events, _) = tokio::sync::broadcast::channel(64);
+        let harness = AgentHarness::create(rpi_harness::types::AgentHarnessOptions {
+            model: provider.default_model().clone(),
+            models: vec![provider],
+            agent_emitter: Some(Arc::new(rpi_agent::events::BroadcastEmitter::from_sender(
+                agent_events.clone(),
+            ))),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let events = Arc::new(Mutex::new(Vec::new()));
+        for (prompt, extras) in [("first", vec!["follow-up".into()]), ("second", vec![])] {
+            let captured = Arc::clone(&events);
+            let result = json_with_harness_events(
+                &harness,
+                Some(prompt.into()),
+                &extras,
+                vec![],
+                Some(agent_events.subscribe()),
+                Arc::new(move |event| captured.lock().unwrap().push(event.type_tag())),
+            )
+            .await;
+            assert_eq!(result, 0);
+            assert_eq!(agent_events.receiver_count(), 0);
+        }
+        assert_eq!(
+            *events.lock().unwrap(),
+            [
+                "run_start",
+                "run_end",
+                "run_start",
+                "run_end",
+                "run_start",
+                "run_end"
+            ]
+        );
+    }
 
     /// `get_queue` reports `NextRun` as `nextRun`; editing that item in the
     /// Web UI cancels it and re-submits the reported name. It must not be
@@ -4041,7 +4301,7 @@ mod tests {
         std::fs::write(directory.path().join("auth.json"), serde_json::json!({
             "expired-account": {"type":"oauth", "access":"expired-secret", "refresh":"refresh-secret", "expires":1}
         }).to_string()).unwrap();
-        let status = rpc_get_auth_status(&[], None);
+        let status = rpc_get_auth_status(&[], None, &crate::config::AgentHome::process());
         let providers = status["providers"].as_array().unwrap();
         let header = providers
             .iter()
@@ -4057,6 +4317,70 @@ mod tests {
         assert_eq!(expired["ready"], false);
         assert_eq!(expired["status"], "expired");
         assert!(!status.to_string().contains("secret"));
+    }
+
+    #[tokio::test]
+    async fn rpc_auth_writes_and_status_read_the_explicit_agent_home() {
+        let _guard = crate::config::test_support::env_lock().lock().unwrap();
+        struct RestoreConfig(Option<std::ffi::OsString>);
+        impl Drop for RestoreConfig {
+            fn drop(&mut self) {
+                match self.0.take() {
+                    Some(value) => std::env::set_var(crate::config::CONFIG_DIR_ENV, value),
+                    None => std::env::remove_var(crate::config::CONFIG_DIR_ENV),
+                }
+            }
+        }
+        let _restore = RestoreConfig(std::env::var_os(crate::config::CONFIG_DIR_ENV));
+        let process_home = tempfile::tempdir().unwrap();
+        let session_home = tempfile::tempdir().unwrap();
+        std::env::set_var(crate::config::CONFIG_DIR_ENV, process_home.path());
+        std::fs::write(process_home.path().join("models.json"), serde_json::json!({
+            "providers": {
+                "alpha": {"api":"anthropic-messages","apiKey":"key-alpha","models":[{"id":"alpha-model"}]}
+            }
+        }).to_string()).unwrap();
+
+        let session_home_value =
+            crate::config::AgentHome::from_option(Some(session_home.path().to_path_buf())).unwrap();
+        let reply = rpc_set_api_key(
+            &serde_json::json!({"provider": "beta", "apiKey": "TENANT-B-SECRET"}),
+            &session_home_value,
+        )
+        .await
+        .unwrap();
+        assert_eq!(reply["ready"], true);
+
+        // The secret lands in the selected home, never in the process home
+        // inherited from RPI_CODING_AGENT_DIR.
+        let session_auth = std::fs::read_to_string(session_home.path().join("auth.json")).unwrap();
+        assert!(session_auth.contains("TENANT-B-SECRET"));
+        assert!(!process_home.path().join("auth.json").exists());
+
+        // A provider catalog that lives only in the selected home is visible;
+        // the process home's catalog is not.
+        std::fs::write(
+            session_home.path().join("models.json"),
+            serde_json::json!({
+                "providers": {
+                    "beta": {"api":"anthropic-messages","models":[{"id":"beta-model"}]}
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let status = rpc_get_auth_status(&[], None, &session_home_value);
+        let providers = status["providers"].as_array().unwrap();
+        let beta = providers
+            .iter()
+            .find(|row| row["provider"] == "beta")
+            .unwrap();
+        assert_eq!(beta["ready"], true);
+        assert_eq!(beta["source"], "auth.json");
+        // A provider that exists only in the process home must not leak into
+        // the session home's status.
+        assert!(providers.iter().all(|row| row["provider"] != "alpha"));
+        assert!(!status.to_string().contains("TENANT-B-SECRET"));
     }
 
     #[test]
@@ -4184,12 +4508,16 @@ mod tests {
                 &harness,
                 None,
                 vec![],
-                ui,
-                None,
-                extension_session,
-                crate::args::RpcMessageUpdates::default(),
-                false,
+                RpcOptions {
+                    ui_dialog: ui,
+                    oauth_snapshot: None,
+                    extension_session,
+                    message_updates: crate::args::RpcMessageUpdates::default(),
+                    native_durable: false,
+                    home: crate::config::AgentHome::process(),
+                },
                 correlated_execution,
+                RpcLifetime::default(),
                 tokio::io::BufReader::new(input),
                 captured,
             )
@@ -4769,7 +5097,7 @@ mod tests {
                 let event = AgentEvent::MessageUpdate {
                     message_id: None,
                     message: message.clone(),
-                    assistant_message_event,
+                    assistant_message_event: Box::new(assistant_message_event),
                 };
                 write_agent_event(&writer, &event).await;
                 tx.send(event).unwrap();
@@ -4802,11 +5130,13 @@ mod tests {
                     tx.send(AgentEvent::MessageUpdate {
                         message_id: None,
                         message: message.clone(),
-                        assistant_message_event: rpi_ai::AssistantMessageEvent::TextDelta {
-                            content_index: 0,
-                            delta: "x".into(),
-                            partial: message.clone(),
-                        },
+                        assistant_message_event: Box::new(
+                            rpi_ai::AssistantMessageEvent::TextDelta {
+                                content_index: 0,
+                                delta: "x".into(),
+                                partial: message.clone(),
+                            },
+                        ),
                     })
                     .unwrap();
                 }
@@ -5245,6 +5575,57 @@ mod tests {
     fn assistant_text_concatenates_text_blocks() {
         let m = assistant("hello", StopReason::Stop);
         assert_eq!(assistant_text(&m), "hello");
+    }
+
+    #[tokio::test]
+    async fn print_only_outputs_the_last_prompt_result() {
+        use rpi_ai::providers::faux::{faux_assistant_message, FauxProvider, FauxScript, FauxStep};
+        use rpi_ai::types::DeferredHandle;
+
+        for stop in [StopReason::Stop, StopReason::Error, StopReason::Deferred] {
+            let script = FauxScript::new().with_text("earlier answer");
+            let provider = FauxProvider::new(script.clone());
+            let mut final_message = faux_assistant_message("final answer", stop);
+            if stop == StopReason::Error {
+                final_message.error_message = Some("scripted error".into());
+            }
+            if stop == StopReason::Deferred {
+                let model = provider.default_model();
+                final_message.deferred = Some(DeferredHandle {
+                    provider: model.provider.clone(),
+                    model_id: model.id.clone(),
+                    api: model.api.as_str().into(),
+                    id: "print-deferred".into(),
+                    expires_at: None,
+                    poll_after_ms: None,
+                    data: None,
+                });
+            }
+            script.append_responses(vec![FauxStep::message(final_message)]);
+            let harness = AgentHarness::create(rpi_harness::types::AgentHarnessOptions {
+                model: provider.default_model().clone(),
+                models: vec![provider],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+            let mut output = Vec::new();
+            let status = print_to(
+                &harness,
+                Some("first prompt".into()),
+                &["second prompt".into()],
+                Vec::new(),
+                &mut output,
+            )
+            .await;
+            if stop == StopReason::Stop {
+                assert_eq!(status, 0);
+                assert_eq!(output, b"final answer\n");
+            } else {
+                assert_eq!(status, 1, "{stop:?}");
+                assert!(output.is_empty(), "{stop:?}: {output:?}");
+            }
+        }
     }
 
     #[test]

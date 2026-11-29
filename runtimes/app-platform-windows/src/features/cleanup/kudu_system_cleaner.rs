@@ -2894,6 +2894,9 @@ mod tests {
     fn embeds_and_parses_upstream_windows_system_clean_rules() {
         let rules: SystemRules = serde_json::from_str(SYSTEM_RULES).unwrap();
         assert!(rules.clean_targets.len() >= 40);
+        assert!(rules.clean_targets.iter().all(|target| !target
+            .path
+            .eq_ignore_ascii_case("${SYSTEMDRIVE}/Windows.old")));
         assert!(rules
             .clean_targets
             .iter()

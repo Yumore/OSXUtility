@@ -378,8 +378,8 @@ remain in effect, and parent completion or cancellation stops the child. This is
 not an OS sandbox. Use compatible host and extension versions; unsupported hosts
 fail explicitly rather than starting a subprocess with different defaults.
 
-The SDK entry point is `AgentHarness::create_child`; extensions use
-`GetExecutionContext` and `ChildAgent` runtime actions. See the
+The Rust entry point is `AgentHarness::create_independent_run`. Extensions use
+`GetExecutionContext` and `IndependentRun` runtime actions. See the
 [subagent protocol](https://github.com/bigfish1913/pi-rust/blob/main/docs/extensions/subagents.md)
 for lifecycle, limits and compatibility details.
 
@@ -417,7 +417,7 @@ machine. See [`docs/remote/user-guide.md`](docs/remote/user-guide.md).
 
 | | |
 | --- | --- |
-| Current release | **[0.27.1](https://github.com/bigfish1913/pi-rust/releases)** (nine crates, published together) |
+| Current release | **[0.33.0](https://github.com/bigfish1913/pi-rust/releases)** (nine crates, published together) |
 | Stability | `rpi-ai`, `rpi-agent`, `rpi-tools`, `rpi-harness`, `rpi-plugin-sdk` are the intended stable surface |
 | MSRV | 1.88 |
 | Platforms | Linux (GNU and musl), macOS, Windows (CI runs the suite on Linux) |

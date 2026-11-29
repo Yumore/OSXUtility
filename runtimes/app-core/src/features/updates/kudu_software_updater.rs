@@ -631,6 +631,8 @@ pub struct WingetColumn {
     pub start: usize,
 }
 
+const WINGET_COLUMN_NAMES: [&str; 5] = ["name", "id", "version", "available", "source"];
+
 pub fn parse_winget_upgrade_output(stdout: &str) -> Vec<UpdatableSoftware> {
     let Some((columns, rows)) = locate_winget_table(stdout, 5) else {
         return Vec::new();
@@ -712,7 +714,7 @@ fn locate_winget_table(
     let separator = (1..lines.len())
         .find(|index| !lines[*index - 1].trim().is_empty() && is_dash_separator(&lines[*index]))?;
     let header = &lines[separator - 1];
-    let columns = header
+    let tokens = header
         .split_whitespace()
         .scan(0_usize, |offset, label| {
             let found = header[*offset..].find(label)? + *offset;
@@ -724,6 +726,7 @@ fn locate_winget_table(
             })
         })
         .collect::<Vec<_>>();
+    let columns = merge_winget_header_words(tokens, &lines[separator + 1..]);
     if columns.len() < min_columns {
         return None;
     }
@@ -756,6 +759,66 @@ fn locate_winget_table(
     Some((columns, rows))
 }
 
+fn merge_winget_header_words(tokens: Vec<WingetColumn>, body: &[String]) -> Vec<WingetColumn> {
+    if tokens.iter().all(|column| {
+        WINGET_COLUMN_NAMES
+            .iter()
+            .any(|name| column.label.eq_ignore_ascii_case(name))
+    }) {
+        return tokens;
+    }
+
+    let rows: Vec<_> = body
+        .iter()
+        .filter(|line| !line.trim().is_empty())
+        .take_while(|line| {
+            // WinGet summaries start with a count followed by a space.
+            line.contains("  ")
+                || !line
+                    .trim_start()
+                    .split_once(char::is_whitespace)
+                    .is_some_and(|(first, _)| first.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+        .collect();
+    if rows.is_empty() {
+        return tokens;
+    }
+    let data_width = rows
+        .iter()
+        .map(|row| display_width(row.trim_end()))
+        .max()
+        .unwrap_or(0);
+
+    let mut columns: Vec<WingetColumn> = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        if let Some(previous) = columns.last_mut() {
+            if token.start < data_width
+                && token.start == previous.start + display_width(&previous.label) + 1
+            {
+                // A single space can be part of a heading, such as Korean "장치 ID".
+                // A real column has a value starting at this offset in the rows.
+                let (mut starts, mut cuts) = (0, 0);
+                for line in &rows {
+                    let before = slice_display_columns(line, token.start - 1, token.start);
+                    let at = slice_display_columns(line, token.start, token.start + 1);
+                    if !before.trim().is_empty() {
+                        cuts += 1;
+                    } else if !at.trim().is_empty() {
+                        starts += 1;
+                    }
+                }
+                if starts <= cuts {
+                    previous.label.push(' ');
+                    previous.label.push_str(&token.label);
+                    continue;
+                }
+            }
+        }
+        columns.push(token);
+    }
+    columns
+}
+
 fn is_dash_separator(line: &str) -> bool {
     let trimmed = line.trim();
     trimmed.len() >= 3
@@ -765,16 +828,17 @@ fn is_dash_separator(line: &str) -> bool {
 }
 
 fn winget_cells(line: &str, columns: &[WingetColumn], max_columns: usize) -> Vec<String> {
-    let names = ["name", "id", "version", "available", "source"];
-    let english = columns
-        .iter()
-        .all(|column| names.contains(&column.label.to_ascii_lowercase().as_str()));
+    let english = columns.iter().all(|column| {
+        WINGET_COLUMN_NAMES
+            .iter()
+            .any(|name| column.label.eq_ignore_ascii_case(name))
+    });
     let mut cells = vec![String::new(); max_columns];
     for (index, column) in columns.iter().take(max_columns).enumerate() {
         let logical = if english {
-            names
+            WINGET_COLUMN_NAMES
                 .iter()
-                .position(|name| *name == column.label.to_ascii_lowercase())
+                .position(|name| column.label.eq_ignore_ascii_case(name))
         } else {
             Some(index)
         };
@@ -1000,6 +1064,29 @@ mod tests {
         let cjk = "名称                 ID                       版本    可用版本  来源\n-------------------- ------------------------ ------- --------- ------\n工具                 Vendor.Tool              1.0.0   1.1.0     winget\n";
         assert_eq!(parse_winget_upgrade_output(cjk).len(), 1);
         assert_eq!(parse_winget_list_output(english)[0].version, "1.0.0");
+    }
+
+    #[test]
+    fn preserves_full_winget_id_with_multi_word_korean_headers() {
+        let output = concat!(
+            "이름 장치 ID         버전 사용 가능 원본\r\n",
+            "-----------------------------------------\r\n",
+            "App  Contoso.Sample  1.0  2.0       winget\r\n",
+            "1 업그레이드를 사용할 수 있습니다.\r\n",
+        );
+        let updates = parse_winget_upgrade_output(output);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].id, "Contoso.Sample");
+        assert_eq!(updates[0].current_version, "1.0");
+        assert_eq!(updates[0].available_version, "2.0");
+        assert_eq!(updates[0].source, "winget");
+        assert_eq!(parse_winget_list_output(output)[0].id, "Contoso.Sample");
+
+        let without_source = output.replace("winget\r\n", "\r\n");
+        let updates = parse_winget_upgrade_output(&without_source);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].id, "Contoso.Sample");
+        assert_eq!(updates[0].source, "winget");
     }
 
     #[test]
