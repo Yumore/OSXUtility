@@ -40,11 +40,21 @@ declare_class!(
 
     unsafe impl NSObjectProtocol for FinderApplicationDelegate {}
 
-    // Only the optional open handlers are implemented here. Launch and
+    // Only the optional open and reopen handlers are implemented here. Launch and
     // termination notifications stay with winit's own delegate, which remains
     // installed on NSApplication; replacing that delegate makes winit 0.30
     // panic in `ApplicationDelegate::get` and abort the process.
     unsafe impl NSApplicationDelegate for FinderApplicationDelegate {
+        #[method(applicationShouldHandleReopen:hasVisibleWindows:)]
+        fn application_should_handle_reopen(
+            &self,
+            _application: &NSApplication,
+            _has_visible_windows: Bool,
+        ) -> Bool {
+            crate::macos_window::request_reopen();
+            Bool::YES
+        }
+
         #[method(application:openURLs:)]
         fn application_open_urls(&self, application: &NSApplication, urls: &NSArray<NSURL>) {
             let mut requested = BTreeSet::new();
@@ -81,6 +91,7 @@ declare_class!(
                 accepted |= enqueue_archive_paths(requested_archives.into_iter());
             }
             if accepted {
+                crate::macos_window::wake();
                 #[allow(deprecated)]
                 application.activateIgnoringOtherApps(true);
             }
@@ -94,6 +105,7 @@ declare_class!(
             }
             let accepted = enqueue_archive_paths(std::iter::once(path));
             if accepted {
+                crate::macos_window::wake();
                 #[allow(deprecated)]
                 sender.activateIgnoringOtherApps(true);
             }
@@ -122,6 +134,7 @@ declare_class!(
                 });
             }
             if accepted {
+                crate::macos_window::wake();
                 #[allow(deprecated)]
                 sender.activateIgnoringOtherApps(true);
             }
@@ -134,7 +147,7 @@ pub(super) fn open_extension_management_interface() {
     unsafe { FIFinderSyncController::showExtensionManagementInterface() };
 }
 
-/// Install the Finder/URL and archive open handlers without replacing the
+/// Install the Finder, archive, and Dock reopen handlers without replacing the
 /// delegate that winit registered on `NSApplication`.
 ///
 /// winit 0.30 requires `NSApp.delegate` to remain its own
@@ -143,11 +156,9 @@ pub(super) fn open_extension_management_interface() {
 /// delegate is swapped, and because that panic happens inside an AppKit
 /// callback it cannot unwind and aborts the process (SIGABRT).
 ///
-/// Instead of swapping the instance, add the three optional
-/// `NSApplicationDelegate` open handlers to winit's existing delegate class.
+/// Add the optional `NSApplicationDelegate` handlers to winit's existing class.
 /// The delegate object (and its ivars / event-loop state) stays untouched, so
-/// winit keeps working and AppKit still dispatches `openURLs:` / `openFile:` /
-/// `openFiles:` to our implementations.
+/// winit keeps working and AppKit dispatches file and reopen requests.
 pub(super) fn install_application_delegate() -> Result<(), String> {
     let marker = MainThreadMarker::new()
         .ok_or_else(|| "The Finder URL handler must be installed on the main thread.".to_owned())?;
@@ -169,12 +180,13 @@ pub(super) fn install_application_delegate() -> Result<(), String> {
         return Err("Could not resolve the Finder URL handler class.".to_owned());
     }
 
-    const OPEN_SELECTORS: [&CStr; 3] = [
+    const DELEGATE_SELECTORS: [&CStr; 4] = [
         c"application:openURLs:",
         c"application:openFile:",
         c"application:openFiles:",
+        c"applicationShouldHandleReopen:hasVisibleWindows:",
     ];
-    for selector_name in OPEN_SELECTORS {
+    for selector_name in DELEGATE_SELECTORS {
         // SAFETY: each name is a NUL-terminated static C string.
         let selector = unsafe { ffi::sel_registerName(selector_name.as_ptr()) };
         if selector.is_null() {

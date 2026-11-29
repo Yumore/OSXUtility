@@ -230,6 +230,13 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "preferences_appearance" => ["外观", "外觀", "Appearance"],
         "preferences_notifications" => ["通知", "通知", "Notifications"],
         "workspace" => ["工作区", "工作區", "Workspace"],
+        "macos_navigation_search" => ["搜索功能  ⌘K", "搜尋功能  ⌘K", "Find a feature  ⌘K"],
+        "macos_navigation_files" => ["软件与文件", "軟體與檔案", "Apps & files"],
+        "macos_navigation_system" => ["系统维护", "系統維護", "System tools"],
+        "macos_navigation_devices" => ["移动设备", "行動裝置", "Mobile devices"],
+        "macos_navigation_app" => ["OSXUtility", "OSXUtility", "OSXUtility"],
+        "macos_navigation_no_results" => ["没有找到功能", "找不到功能", "No matching features"],
+        "macos_navigation_clear" => ["清除搜索", "清除搜尋", "Clear search"],
         "material_workspace" => ["Material 工作区", "Material 工作區", "Material workspace"],
         "language" => ["语言", "語言", "Language"],
         "theme" => ["主题", "主題", "Theme"],
@@ -242,6 +249,24 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
             "最小化或关闭窗口时将应用保留在系统托盘中。",
             "最小化或關閉視窗時，讓應用程式繼續在系統匣執行。",
             "Keep the app in the system tray when its window is minimized or closed.",
+        ],
+        "macos_application_tray_settings" => ["菜单栏窗口入口", "選單列視窗入口", "Menu bar window controls"],
+        "macos_application_tray_enabled" => ["关闭窗口后保留在菜单栏", "關閉視窗後保留在選單列", "Keep in menu bar after closing the window"],
+        "macos_application_tray_enabled_description" => [
+            "黄色最小化按钮将窗口收进 Dock。启用后，红色关闭按钮将窗口隐藏到菜单栏。",
+            "黃色最小化按鈕將視窗收至 Dock。啟用後，紅色關閉按鈕將視窗隱藏至選單列。",
+            "The yellow button minimizes to the Dock. With this enabled, the red button hides the window in the menu bar.",
+        ],
+        "macos_application_tray_start_hidden" => ["在菜单栏启动", "在選單列啟動", "Start in the menu bar"],
+        "macos_application_tray_start_hidden_description" => [
+            "点击 Dock 图标，或在菜单栏选择“显示主窗口”。",
+            "按一下 Dock 圖示，或在選單列選擇「顯示主視窗」。",
+            "Click the Dock icon or choose Show main window in the menu bar.",
+        ],
+        "macos_application_tray_hidden_notification" => [
+            "点击 Dock 图标或菜单栏的“显示主窗口”可恢复窗口。",
+            "按一下 Dock 圖示或選單列的「顯示主視窗」可還原視窗。",
+            "Click the Dock icon or choose Show main window in the menu bar.",
         ],
         "application_tray_start_hidden" => ["启动后隐藏到托盘", "啟動後隱藏至系統匣", "Start hidden in tray"],
         "application_tray_start_hidden_description" => [
@@ -9770,6 +9795,7 @@ pub(crate) fn text_with_values(language: Language, key: &str, values: &[(&str, S
     rendered
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn navigation_label(language: Language, label: &str) -> String {
     if let Some(count) = label
         .strip_prefix("Security (")

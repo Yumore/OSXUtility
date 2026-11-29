@@ -314,6 +314,12 @@ mod machunt_audit;
 #[cfg(target_os = "macos")]
 #[path = "features/security/macos_firewall_panel.rs"]
 mod macos_firewall_panel;
+#[cfg(target_os = "macos")]
+#[path = "features/platform/macos_navigation.rs"]
+mod macos_navigation;
+#[cfg(target_os = "macos")]
+#[path = "features/platform/macos_window.rs"]
+mod macos_window;
 #[path = "features/cleanup/macos_orphans.rs"]
 mod macos_orphans;
 #[path = "features/packages/macports.rs"]
@@ -488,7 +494,9 @@ use app_core::hosts_update::HostsUpdatePreview;
 use app_core::kudu_startup::{StartupBootTrace, StartupItem, StartupScanReport, StartupSource};
 use app_material::{palette, ThemeMode};
 use applications::InstalledApp;
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui;
+#[cfg(not(target_os = "macos"))]
+use eframe::egui::{Color32, RichText};
 use homebrew::{BatchUninstall, BatchUpgrade, BrewPackage, Operation as BrewOperation};
 use macports::{Inventory, Port, PortBatchUpgrade, PortOperation, SearchResult};
 use platform::Platform;
@@ -575,6 +583,8 @@ enum PackageSource {
 }
 
 struct UnifiedApp {
+    #[cfg(target_os = "macos")]
+    macos_navigation: macos_navigation::MacosNavigation,
     platform: Platform,
     theme: ThemeMode,
     preferences: user_preferences::UserPreferences,
@@ -1531,9 +1541,7 @@ impl UnifiedApp {
         } else if !self.preferences.application_tray_enabled {
             self.application_tray.take();
             if self.application_tray_window_hidden {
-                self.application_tray_window_hidden = false;
-                context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                context.send_viewport_cmd(egui::ViewportCommand::Focus);
+                self.restore_application_window(context);
             }
         }
 
@@ -1543,23 +1551,18 @@ impl UnifiedApp {
         });
         match action {
             Some(application_tray_action::Action::Restore) => {
-                self.application_tray_window_hidden = false;
-                context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                context.send_viewport_cmd(egui::ViewportCommand::Focus);
+                self.restore_application_window(context);
             }
             Some(application_tray_action::Action::ToggleVisibility) => {
                 let minimized = context.input(|input| input.viewport().minimized == Some(true));
                 if self.application_tray_window_hidden || minimized {
-                    self.application_tray_window_hidden = false;
-                    context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    context.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    self.restore_application_window(context);
                 } else {
                     self.hide_application_window_to_tray(context);
                 }
             }
             Some(application_tray_action::Action::Quit) => {
-                self.application_tray_exit_requested = true;
-                context.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.quit_application_window(context);
             }
             None => {}
         }
@@ -1583,10 +1586,34 @@ impl UnifiedApp {
             self.hide_application_window_to_tray(context);
             return;
         }
-        let minimized = context.input(|input| input.viewport().minimized == Some(true));
-        if minimized && !self.application_tray_window_hidden {
-            self.hide_application_window_to_tray(context);
+        #[cfg(not(target_os = "macos"))]
+        {
+            let minimized = context.input(|input| input.viewport().minimized == Some(true));
+            if minimized && !self.application_tray_window_hidden {
+                self.hide_application_window_to_tray(context);
+            }
         }
+    }
+
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    fn restore_application_window(&mut self, context: &egui::Context) {
+        if self.application_tray_exit_requested {
+            return;
+        }
+        self.application_tray_window_hidden = false;
+        #[cfg(target_os = "macos")]
+        macos_window::restore(context);
+        #[cfg(not(target_os = "macos"))]
+        {
+            context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            context.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    fn quit_application_window(&mut self, context: &egui::Context) {
+        self.application_tray_exit_requested = true;
+        context.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -1604,17 +1631,27 @@ impl UnifiedApp {
         notification
             .summary(language::text(
                 self.preferences.language,
-                "application_tray_settings",
+                if cfg!(target_os = "macos") {
+                    "macos_application_tray_settings"
+                } else {
+                    "application_tray_settings"
+                },
             ))
             .body(language::text(
                 self.preferences.language,
-                "application_tray_hidden_notification",
+                if cfg!(target_os = "macos") {
+                    "macos_application_tray_hidden_notification"
+                } else {
+                    "application_tray_hidden_notification"
+                },
             ))
             .timeout(notify_rust::Timeout::Milliseconds(2500));
         let _ = notification.show();
     }
 
     fn new(context: &egui::Context) -> Self {
+        #[cfg(target_os = "macos")]
+        macos_window::connect(context);
         cjk_font::install_cjk_fallback(context);
         let (mut preferences, preferences_error) =
             match user_preferences::UserPreferences::load() {
@@ -2302,6 +2339,8 @@ impl UnifiedApp {
             },
         );
         let mut app = Self {
+            #[cfg(target_os = "macos")]
+            macos_navigation: macos_navigation::MacosNavigation::default(),
             platform: Platform::detect(),
             theme,
             preferences,
@@ -3619,11 +3658,10 @@ impl UnifiedApp {
             .and_then(menu_bar_tray::MenuBarTray::poll_action);
         match action {
             Some(menu_bar_tray::MenuBarAction::OpenApplication) => {
-                context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                context.send_viewport_cmd(egui::ViewportCommand::Focus);
+                self.restore_application_window(context);
             }
             Some(menu_bar_tray::MenuBarAction::QuitApplication) => {
-                context.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.quit_application_window(context);
             }
             Some(menu_bar_tray::MenuBarAction::PurgeMemory) => {
                 self.start_memory_purge(memory_automation_ui::PurgeOrigin::Manual);
@@ -8562,25 +8600,41 @@ impl UnifiedApp {
                 ui.add_space(10.0);
                 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                 material_card(ui, theme, |ui| {
-                    ui.strong(language::text(language, "application_tray_settings"));
+                    let (title, enabled, explanation, start_hidden, restore_hint) =
+                        if cfg!(target_os = "macos") {
+                            (
+                                "macos_application_tray_settings",
+                                "macos_application_tray_enabled",
+                                "macos_application_tray_enabled_description",
+                                "macos_application_tray_start_hidden",
+                                "macos_application_tray_start_hidden_description",
+                            )
+                        } else {
+                            (
+                                "application_tray_settings",
+                                "application_tray_enabled",
+                                "application_tray_enabled_description",
+                                "application_tray_start_hidden",
+                                "application_tray_start_hidden_description",
+                            )
+                        };
+                    ui.strong(language::text(language, title));
                     ui.add_space(8.0);
-                    ui.checkbox(
+                    let enabled_response = ui.checkbox(
                         &mut self.preferences.application_tray_enabled,
-                        language::text(language, "application_tray_enabled"),
-                    )
-                    .on_hover_text(language::text(
-                        language,
-                        "application_tray_enabled_description",
-                    ));
+                        language::text(language, enabled),
+                    );
+                    if cfg!(target_os = "macos") {
+                        ui.small(language::text(language, explanation));
+                    } else {
+                        enabled_response.on_hover_text(language::text(language, explanation));
+                    }
                     ui.add_enabled_ui(self.preferences.application_tray_enabled, |ui| {
                         ui.checkbox(
                             &mut self.preferences.application_tray_start_hidden,
-                            language::text(language, "application_tray_start_hidden"),
+                            language::text(language, start_hidden),
                         )
-                        .on_hover_text(language::text(
-                            language,
-                            "application_tray_start_hidden_description",
-                        ));
+                        .on_hover_text(language::text(language, restore_hint));
                     });
                 });
                 #[cfg(windows)]
@@ -8756,6 +8810,13 @@ impl eframe::App for UnifiedApp {
         }
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         self.update_application_tray(context);
+        #[cfg(target_os = "macos")]
+        if macos_window::take_reopen_request()
+            && (self.application_tray_window_hidden
+                || context.input(|input| input.viewport().minimized == Some(true)))
+        {
+            self.restore_application_window(context);
+        }
         if let Some(error) = self
             .osxutility_update_panel
             .poll(context, &mut self.preferences)
@@ -8860,6 +8921,8 @@ impl eframe::App for UnifiedApp {
         {
             let finder_application_paths = finder_uninstall::take_application_paths();
             if !finder_application_paths.is_empty() {
+                self.restore_application_window(context);
+                self.macos_navigation.reveal(Page::Applications);
                 self.page = Page::Applications;
                 self.show_uninstall_history = false;
                 self.show_mac_app_uninstall = true;
@@ -8867,6 +8930,8 @@ impl eframe::App for UnifiedApp {
                     .focus_requested_applications(finder_application_paths);
             }
             if finder_uninstall::take_archive_open_request() {
+                self.restore_application_window(context);
+                self.macos_navigation.reveal(Page::Archives);
                 self.open_finder_archive_when_idle = true;
                 self.page = Page::Archives;
                 self.archive_tab = archives_ui::ArchiveTab::Extract;
@@ -9229,6 +9294,25 @@ impl eframe::App for UnifiedApp {
         if !self.preferences.application_tray_enabled {
             self.preferences.application_tray_start_hidden = false;
         }
+        #[cfg(target_os = "macos")]
+        if let Some(page) = self.macos_navigation.show(
+            context,
+            self.page,
+            self.theme,
+            self.preferences.language,
+            self.preferences_error
+                .as_deref()
+                .or(self.application_tray_error.as_deref()),
+        ) {
+            if page != self.page {
+                self.page = page;
+                if page == Page::PosixKuduSettings {
+                    self.kudu_settings_panel
+                        .refresh_on_entry(self.preferences.language);
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
         egui::SidePanel::left("navigation")
             .exact_width(205.0)
             .frame(
@@ -10223,6 +10307,7 @@ fn windows_kudu_utc_timestamp_now() -> String {
     )
 }
 
+#[cfg(not(target_os = "macos"))]
 fn navigation_item(
     ui: &mut egui::Ui,
     selected: &mut Page,
