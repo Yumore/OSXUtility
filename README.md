@@ -171,7 +171,7 @@ Applications remain searchable across the installed app list, and update checks 
 
 ## Architecture
 
-The active desktop application is the Rust workspace. `runtimes/app-unified` owns the shared egui interface. `app-core` contains cross-platform contracts and policy, platform crates provide system integrations, and `app-material` supplies the visual system. The Swift app has been retired and the main repository tracks no `.swift` files. Remaining feature gaps and platform verification are documented in the [feature organization record](documents/demands/2026-11-08-functional-module-structure.md) and [migration status](documents/demands/2026-11-08-rust-cross-platform-integration.md).
+The active desktop application is the Rust workspace. See the [full business logic overview](documents/demands/2026-12-13-工程业务逻辑总览.md) for the product boundaries, module responsibilities, key flows, data ownership, and platform differences. `runtimes/app-unified` owns the shared egui interface. `app-core` contains cross-platform contracts and policy, platform crates provide system integrations, and `app-material` supplies the visual system. The Swift app has been retired and the main repository tracks no `.swift` files. Remaining feature gaps and platform verification are documented in the [feature organization record](documents/demands/2026-11-08-functional-module-structure.md) and [migration status](documents/demands/2026-11-08-rust-cross-platform-integration.md).
 
 ## Keyboard Shortcuts
 
