@@ -10,8 +10,7 @@ use crate::android_stay_awake_restore_panel::{
 };
 use app_core::android_accessibility_service_summary::AndroidAccessibilityServiceSummary;
 use app_core::android_app_update::{
-    AndroidAppUpdateCheckResult, AndroidAppUpdateStatus, ANDROID_APP_RELEASE_PAGE,
-    ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION,
+    evaluate_android_app_update, AndroidAppUpdateCheckResult, AndroidAppUpdateStatus,
 };
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
 use app_core::android_diagnostics::{
@@ -25,8 +24,8 @@ use app_core::android_ui_scan_failure_kind::AndroidUiScanFailureKind;
 use app_core::cancellation::CancellationToken;
 use app_integration::{
     classify_android_ui_scan_failure, validate_adb_path_with_cancellation, AndroidAdbCandidate,
-    AndroidAdbProvider, AndroidAdbSource, AndroidAppVersionChecker, AndroidDeviceSession,
-    AndroidDiagnosticsProvider,
+    AndroidAdbProvider, AndroidAdbSource, AndroidCleanAdUpdateReceipt, AndroidCleanAdUpdateService,
+    AndroidCleanAdUpdateSource, AndroidDeviceSession, AndroidDiagnosticsProvider,
 };
 use app_material::ThemeMode;
 use eframe::egui;
@@ -58,6 +57,7 @@ pub(super) enum AndroidUiScanOutcome {
 
 enum AndroidVersionEvent {
     Checked(Result<AndroidAppUpdateCheckResult, String>),
+    Installed(Result<AndroidCleanAdUpdateReceipt, String>),
 }
 
 struct AndroidDeviceList {
@@ -91,6 +91,11 @@ pub(super) struct AndroidDevicePanel {
     upstream_cancellation: Option<CancellationToken>,
     upstream_check: Option<Result<AndroidAppUpdateCheckResult, String>>,
     upstream_history_event: Option<bool>,
+    cleanad_update_history_event: Option<bool>,
+    cleanad_update_install_result: Option<Result<AndroidCleanAdUpdateReceipt, String>>,
+    cleanad_update_source: AndroidCleanAdUpdateSource,
+    cleanad_update_confirmation_open: bool,
+    cleanad_update_installing: bool,
     device_check: Option<Result<AndroidDeviceCheckSummary, String>>,
     cleanup_panel: AndroidCleanupPanel,
     backup_panel: AndroidBackupPanel,
@@ -173,12 +178,39 @@ impl AndroidDevicePanel {
                 self.upstream_check = Some(result);
                 self.upstream_pending = None;
                 self.upstream_cancellation = None;
+                self.cleanad_update_installing = false;
             }
-            Some(Err(TryRecvError::Disconnected)) => {
-                self.upstream_history_event = Some(false);
-                self.upstream_check = Some(Err("android_error_upstream_background".to_owned()));
+            Some(Ok(AndroidVersionEvent::Installed(result))) => {
+                self.cleanad_update_history_event = Some(result.is_ok());
+                self.cleanad_update_install_result = Some(result.clone());
+                self.upstream_check = Some(result.and_then(|receipt| {
+                    evaluate_android_app_update(
+                        &receipt.installed_version,
+                        &receipt.installed_version,
+                    )
+                    .map_err(|error| error.to_string())
+                }));
                 self.upstream_pending = None;
                 self.upstream_cancellation = None;
+                self.cleanad_update_installing = false;
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                if self.cleanad_update_installing {
+                    self.cleanad_update_history_event = Some(false);
+                    self.cleanad_update_install_result = Some(Err(
+                        "Android CleanAD 更新任务已中断；请重新检查设备版本。".to_owned(),
+                    ));
+                    self.upstream_check = Some(Err(
+                        "Android CleanAD 更新任务已中断；请重新检查设备版本。".to_owned(),
+                    ));
+                } else {
+                    self.upstream_history_event = Some(false);
+                    self.upstream_check =
+                        Some(Err("Android CleanAD 更新检查任务已中断。".to_owned()));
+                }
+                self.upstream_pending = None;
+                self.upstream_cancellation = None;
+                self.cleanad_update_installing = false;
             }
             Some(Err(TryRecvError::Empty)) => {
                 context.request_repaint_after(std::time::Duration::from_millis(100));
@@ -333,6 +365,9 @@ impl AndroidDevicePanel {
         self.pending = None;
         self.upstream_pending = None;
         self.upstream_check = None;
+        self.cleanad_update_install_result = None;
+        self.cleanad_update_confirmation_open = false;
+        self.cleanad_update_installing = false;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
         self.accessibility_services_result = None;
@@ -356,6 +391,10 @@ impl AndroidDevicePanel {
 
     pub(super) fn take_upstream_history_event(&mut self) -> Option<bool> {
         self.upstream_history_event.take()
+    }
+
+    pub(super) fn take_cleanad_update_history_event(&mut self) -> Option<bool> {
+        self.cleanad_update_history_event.take()
     }
 
     pub(super) fn take_ui_scan_history_event(
@@ -416,24 +455,35 @@ impl AndroidDevicePanel {
         ui.separator();
         ui.strong(crate::language::text(
             language,
-            "android_upstream_version_title",
+            "android_cleanad_update_title",
         ));
         ui.label(crate::language::text(
             language,
-            "android_upstream_version_privacy",
+            "android_cleanad_update_privacy",
         ));
-        ui.label(format!(
-            "{}: {}",
-            crate::language::text(language, "android_upstream_current_version"),
-            ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION
+        let selected_device_label = self
+            .selected_device
+            .and_then(|index| self.devices.get(index))
+            .map(|device| device.label.as_str());
+        ui.label(selected_device_label.map_or_else(
+            || crate::language::text(language, "android_cleanad_select_device").to_owned(),
+            |label| {
+                crate::language::text(language, "android_cleanad_target_device")
+                    .replace("{device}", label)
+            },
         ));
+        let can_check_update = self.pending.is_none()
+            && self.upstream_pending.is_none()
+            && !self.device_task_busy()
+            && self.selected_candidate().is_some()
+            && self.selected_serial().is_some();
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
-                    self.upstream_pending.is_none(),
+                    can_check_update,
                     egui::Button::new(crate::language::text(
                         language,
-                        "android_upstream_check_version",
+                        "android_cleanad_check_update",
                     )),
                 )
                 .clicked()
@@ -454,7 +504,11 @@ impl AndroidDevicePanel {
                 ui.spinner();
                 ui.label(crate::language::text(
                     language,
-                    "android_upstream_checking_version",
+                    if self.cleanad_update_installing {
+                        "android_cleanad_installing_update"
+                    } else {
+                        "android_cleanad_checking_version"
+                    },
                 ));
             });
         }
@@ -463,40 +517,104 @@ impl AndroidDevicePanel {
                 Ok(result) => {
                     ui.label(format!(
                         "{}: {}",
-                        crate::language::text(language, "android_upstream_current_version"),
+                        crate::language::text(language, "android_cleanad_device_version"),
                         result.current_version
                     ));
                     ui.label(format!(
                         "{}: {}",
-                        crate::language::text(language, "android_upstream_latest_version"),
+                        crate::language::text(language, "android_cleanad_official_version"),
                         result.latest_version
                     ));
                     match result.status {
                         AndroidAppUpdateStatus::UpdateAvailable => {
                             ui.label(crate::language::text(
                                 language,
-                                "android_upstream_update_available",
+                                "android_cleanad_update_available",
                             ));
-                            ui.hyperlink_to(
-                                crate::language::text(language, "android_upstream_release_page"),
-                                ANDROID_APP_RELEASE_PAGE,
-                            );
+                            if let Some(url) = result.release_url.as_deref() {
+                                ui.hyperlink_to(
+                                    crate::language::text(
+                                        language,
+                                        "android_upstream_release_page",
+                                    ),
+                                    url,
+                                );
+                            }
+                            ui.horizontal_wrapped(|ui| {
+                                egui::ComboBox::from_id_salt("cleanad_update_source")
+                                    .selected_text(crate::language::text(
+                                        language,
+                                        match self.cleanad_update_source {
+                                            AndroidCleanAdUpdateSource::Gitee => {
+                                                "android_cleanad_source_gitee"
+                                            }
+                                            AndroidCleanAdUpdateSource::GitHub => {
+                                                "android_cleanad_source_github"
+                                            }
+                                        },
+                                    ))
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(
+                                            &mut self.cleanad_update_source,
+                                            AndroidCleanAdUpdateSource::Gitee,
+                                            crate::language::text(
+                                                language,
+                                                "android_cleanad_source_gitee",
+                                            ),
+                                        );
+                                        ui.selectable_value(
+                                            &mut self.cleanad_update_source,
+                                            AndroidCleanAdUpdateSource::GitHub,
+                                            crate::language::text(
+                                                language,
+                                                "android_cleanad_source_github",
+                                            ),
+                                        );
+                                    });
+                                if ui
+                                    .add_enabled(
+                                        can_check_update,
+                                        egui::Button::new(crate::language::text(
+                                            language,
+                                            "android_cleanad_install_update",
+                                        )),
+                                    )
+                                    .clicked()
+                                {
+                                    self.cleanad_update_confirmation_open = true;
+                                }
+                            });
                         }
                         AndroidAppUpdateStatus::UpToDate => {
                             ui.label(crate::language::text(
                                 language,
-                                "android_upstream_up_to_date",
+                                "android_cleanad_up_to_date",
                             ));
                         }
                     }
                 }
                 Err(error) => {
-                    ui.colored_label(
-                        app_material::error(),
-                        crate::language::text(language, error),
-                    );
+                    ui.colored_label(app_material::error(), error);
                 }
             }
+        }
+        if let Some(Ok(receipt)) = &self.cleanad_update_install_result {
+            let source = crate::language::text(
+                language,
+                match receipt.source {
+                    AndroidCleanAdUpdateSource::Gitee => "android_cleanad_source_gitee",
+                    AndroidCleanAdUpdateSource::GitHub => "android_cleanad_source_github",
+                },
+            );
+            ui.colored_label(
+                app_material::success(),
+                crate::language::text(language, "android_cleanad_update_installed")
+                    .replace("{version}", &receipt.installed_version)
+                    .replace("{source}", source),
+            );
+        }
+        if self.cleanad_update_confirmation_open {
+            self.show_cleanad_update_confirmation(ui.ctx(), language);
         }
 
         self.show_adb_settings(ui, language);
@@ -687,6 +805,9 @@ impl AndroidDevicePanel {
             }
         }
         if device_selection_changed {
+            self.upstream_check = None;
+            self.cleanad_update_install_result = None;
+            self.cleanad_update_confirmation_open = false;
             self.device_check = None;
             self.ui_scan_result = None;
             self.accessibility_services_result = None;
@@ -1309,24 +1430,156 @@ impl AndroidDevicePanel {
     }
 
     fn start_upstream_version_check(&mut self) {
-        if self.upstream_pending.is_some() {
+        if self.upstream_pending.is_some() || self.pending.is_some() || self.device_task_busy() {
             return;
         }
+        let Some(candidate) = self.selected_candidate() else {
+            self.upstream_check = Some(Err("请先选择可用的 ADB 工具。".to_owned()));
+            return;
+        };
+        let Some(serial) = self.selected_serial() else {
+            self.upstream_check = Some(Err("请先选择已连接的 Android 设备。".to_owned()));
+            return;
+        };
+        let app_root = self.app_root.clone();
         let cancellation = CancellationToken::default();
         let worker_cancellation = cancellation.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let result = AndroidAppVersionChecker
-                .check_latest_with_cancellation(
-                    ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION,
-                    &worker_cancellation,
-                )
-                .map_err(|_| "android_error_upstream_version".to_owned());
+            let result = make_cleanad_update_session(
+                app_root,
+                candidate.path,
+                serial,
+                worker_cancellation.clone(),
+            )
+            .and_then(|session| {
+                AndroidCleanAdUpdateService.check_device(&session, &worker_cancellation)
+            })
+            .map_err(|error| error.to_string());
             let _ = sender.send(AndroidVersionEvent::Checked(result));
         });
         self.upstream_pending = Some(receiver);
         self.upstream_cancellation = Some(cancellation);
         self.upstream_check = None;
+        self.cleanad_update_install_result = None;
+        self.cleanad_update_installing = false;
+    }
+
+    fn start_cleanad_update(&mut self) {
+        if self.upstream_pending.is_some() || self.pending.is_some() || self.device_task_busy() {
+            return;
+        }
+        let Some(candidate) = self.selected_candidate() else {
+            self.upstream_check = Some(Err("请先选择可用的 ADB 工具。".to_owned()));
+            return;
+        };
+        let Some(serial) = self.selected_serial() else {
+            self.upstream_check = Some(Err("请先选择已连接的 Android 设备。".to_owned()));
+            return;
+        };
+        let app_root = self.app_root.clone();
+        let source = self.cleanad_update_source;
+        let cancellation = CancellationToken::default();
+        let worker_cancellation = cancellation.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = make_cleanad_update_session(
+                app_root,
+                candidate.path,
+                serial,
+                worker_cancellation.clone(),
+            )
+            .and_then(|session| {
+                AndroidCleanAdUpdateService.update_device(&session, source, &worker_cancellation)
+            })
+            .map_err(|error| error.to_string());
+            let _ = sender.send(AndroidVersionEvent::Installed(result));
+        });
+        self.upstream_pending = Some(receiver);
+        self.upstream_cancellation = Some(cancellation);
+        self.upstream_check = None;
+        self.cleanad_update_install_result = None;
+        self.cleanad_update_confirmation_open = false;
+        self.cleanad_update_installing = true;
+    }
+
+    fn show_cleanad_update_confirmation(
+        &mut self,
+        context: &egui::Context,
+        language: crate::language::Language,
+    ) {
+        let Some(Ok(check)) = self.upstream_check.as_ref() else {
+            self.cleanad_update_confirmation_open = false;
+            return;
+        };
+        let current_version = check.current_version.clone();
+        let latest_version = check.latest_version.clone();
+        let device = self
+            .selected_device
+            .and_then(|index| self.devices.get(index))
+            .map(|device| device.label.clone())
+            .unwrap_or_else(|| {
+                crate::language::text(language, "android_cleanad_no_device").to_owned()
+            });
+        let source = crate::language::text(
+            language,
+            match self.cleanad_update_source {
+                AndroidCleanAdUpdateSource::Gitee => "android_cleanad_source_gitee",
+                AndroidCleanAdUpdateSource::GitHub => "android_cleanad_source_github",
+            },
+        );
+        let mut open = true;
+        egui::Window::new(crate::language::text(
+            language,
+            "android_cleanad_confirm_title",
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(context, |ui| {
+            ui.label(
+                crate::language::text(language, "android_cleanad_confirm_prompt")
+                    .replace("{device}", &device)
+                    .replace("{current}", &current_version)
+                    .replace("{latest}", &latest_version),
+            );
+            ui.label(crate::language::text(
+                language,
+                "android_cleanad_confirm_note",
+            ));
+            ui.small(
+                crate::language::text(language, "android_cleanad_confirm_source")
+                    .replace("{source}", source),
+            );
+            ui.horizontal(|ui| {
+                if ui
+                    .button(crate::language::text(language, "cancel"))
+                    .clicked()
+                {
+                    self.cleanad_update_confirmation_open = false;
+                }
+                if ui
+                    .add_enabled(
+                        self.pending.is_none()
+                            && self.upstream_pending.is_none()
+                            && !self.device_task_busy()
+                            && self.selected_candidate().is_some()
+                            && self.selected_serial().is_some(),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "android_cleanad_confirm_install",
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.start_cleanad_update();
+                }
+            });
+        });
+        if !open {
+            self.cleanad_update_confirmation_open = false;
+        }
     }
 
     fn clear_device_results(&mut self) {
@@ -1340,6 +1593,9 @@ impl AndroidDevicePanel {
         self.ui_scan_running = false;
         self.accessibility_services_result = None;
         self.accessibility_services_running = false;
+        self.upstream_check = None;
+        self.cleanad_update_install_result = None;
+        self.cleanad_update_confirmation_open = false;
         self.cleanup_panel.clear();
         self.backup_panel.clear();
         self.notification_panel.clear();
@@ -1396,6 +1652,9 @@ impl AndroidDevicePanel {
         self.devices.clear();
         self.selected_device = None;
         self.devices_loaded = false;
+        self.upstream_check = None;
+        self.cleanad_update_install_result = None;
+        self.cleanad_update_confirmation_open = false;
         self.device_check = None;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
@@ -1568,7 +1827,8 @@ impl AndroidDevicePanel {
     }
 
     fn device_task_busy(&self) -> bool {
-        let panels_busy = self.cleanup_panel.is_busy()
+        let panels_busy = self.upstream_pending.is_some()
+            || self.cleanup_panel.is_busy()
             || self.backup_panel.is_busy()
             || self.notification_panel.is_busy()
             || self.quickapp_panel.is_busy()
@@ -1596,6 +1856,16 @@ impl AndroidDevicePanel {
             .and_then(|index| self.devices.get(index))
             .and_then(|device| device.serial.clone())
     }
+}
+
+fn make_cleanad_update_session(
+    app_root: PathBuf,
+    adb_path: PathBuf,
+    serial: String,
+    cancellation: CancellationToken,
+) -> Result<AndroidDeviceSession, app_core::error::AppError> {
+    let adb = AndroidAdbProvider::new_with_explicit_path(app_root, adb_path);
+    AndroidDeviceSession::new(adb, serial, cancellation)
 }
 
 fn render_device_check(

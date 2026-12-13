@@ -3099,6 +3099,11 @@ impl UnifiedApp {
         if self.sparkle_update_busy() {
             return;
         }
+        self.start_sparkle_update_check();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn start_sparkle_update_check(&mut self) {
         let language_id = self.preferences.language;
         let mut activity = self.activity_task_handle.begin(
             language::text(language_id, "activity_task_sparkle_check"),
@@ -3162,6 +3167,11 @@ impl UnifiedApp {
         if self.sparkle_update_busy() {
             return;
         }
+        self.start_homebrew_cask_update_check();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn start_homebrew_cask_update_check(&mut self) {
         let language_id = self.preferences.language;
         let mut activity = self.activity_task_handle.begin(
             language::text(language_id, "activity_task_homebrew_cask_check"),
@@ -3189,6 +3199,11 @@ impl UnifiedApp {
         if self.sparkle_update_busy() {
             return;
         }
+        self.start_app_store_update_check();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn start_app_store_update_check(&mut self) {
         let applications = self.applications.clone();
         let region = self.preferences.app_store_region;
         let (sender, receiver) = mpsc::channel();
@@ -3205,6 +3220,41 @@ impl UnifiedApp {
         });
         self.app_store_update_report = None;
         self.pending_app_store_update = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn check_all_application_updates(&mut self) {
+        if self.sparkle_update_busy() {
+            return;
+        }
+        let applications = self.applications.clone();
+        if applications.is_empty() {
+            self.sparkle_check_report = None;
+            self.homebrew_cask_update_report = None;
+            self.app_store_update_report = None;
+            return;
+        }
+        if applications
+            .iter()
+            .any(|application| application.sparkle_feed_url.is_some())
+        {
+            self.start_sparkle_update_check();
+        } else {
+            self.sparkle_check_report = None;
+        }
+        if crate::platform::homebrew_executable().is_some() {
+            self.start_homebrew_cask_update_check();
+        } else {
+            self.homebrew_cask_update_report = None;
+        }
+        if applications
+            .iter()
+            .any(|application| application.has_app_store_receipt)
+        {
+            self.start_app_store_update_check();
+        } else {
+            self.app_store_update_report = None;
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -6043,12 +6093,23 @@ impl UnifiedApp {
         }
         if let Some(success) = self.android_device_panel.take_upstream_history_event() {
             self.record_automation_action(
-                "AndroidAdCleaner version check",
+                "Android CleanAD device update check",
                 "Android",
                 if success {
-                    "Completed; no update downloaded or installed."
+                    "Compared the official release manifest with the explicitly selected device's installed CleanAD version."
                 } else {
                     "Failed."
+                },
+            );
+        }
+        if let Some(success) = self.android_device_panel.take_cleanad_update_history_event() {
+            self.record_automation_action(
+                "Android CleanAD device update",
+                "Android",
+                if success {
+                    "Installed the verified official APK on the explicitly selected device and confirmed the resulting version."
+                } else {
+                    "The update was not confirmed; recheck the selected device version before retrying."
                 },
             );
         }

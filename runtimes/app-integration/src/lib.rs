@@ -4,10 +4,14 @@ mod android_adaptation;
 mod android_adaptation_explorer;
 #[path = "features/android/android_adb.rs"]
 mod android_adb;
+#[path = "features/android/android_apk_manifest.rs"]
+mod android_apk_manifest;
 #[path = "features/android/android_app_update.rs"]
 mod android_app_update;
 #[path = "features/android/android_backup.rs"]
 mod android_backup;
+#[path = "features/android/android_cleanad_update.rs"]
+mod android_cleanad_update;
 #[path = "features/android/android_cleanup.rs"]
 mod android_cleanup;
 #[path = "features/android/android_device_session.rs"]
@@ -116,6 +120,9 @@ pub use android_app_update::AndroidAppVersionChecker;
 pub use android_backup::{
     AndroidBackupProvider, AndroidBackupRequest, AndroidBackupSummary,
     AndroidLegacyBackupDiscovery,
+};
+pub use android_cleanad_update::{
+    AndroidCleanAdUpdateReceipt, AndroidCleanAdUpdateService, AndroidCleanAdUpdateSource,
 };
 pub use android_cleanup::AndroidCleanupScanner;
 pub use android_device_session::AndroidDeviceSession;

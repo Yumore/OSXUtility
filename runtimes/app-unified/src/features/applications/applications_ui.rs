@@ -63,6 +63,8 @@ impl UnifiedApp {
                 .show(ui, self.theme, other_busy, language);
             return;
         }
+        #[cfg(target_os = "macos")]
+        let homebrew_available = crate::platform::homebrew_executable().is_some();
         ui.horizontal(|ui| {
             ui.heading(crate::language::text(language, "apps_installed_title"));
             let mut refresh_enabled = self.pending_scan.is_none();
@@ -108,6 +110,33 @@ impl UnifiedApp {
                 }
             });
             #[cfg(target_os = "macos")]
+            {
+                let can_check_all = self
+                    .applications
+                    .iter()
+                    .any(|app| app.sparkle_feed_url.is_some() || app.has_app_store_receipt)
+                    || (homebrew_available && !self.applications.is_empty());
+                let checking_any = self.pending_sparkle_check.is_some()
+                    || self.pending_homebrew_cask_update.is_some()
+                    || self.pending_app_store_update.is_some();
+                if ui
+                    .add_enabled(
+                        can_check_all && !self.sparkle_update_busy(),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            if checking_any {
+                                "apps_checking_all_updates"
+                            } else {
+                                "apps_check_all_updates"
+                            },
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.check_all_application_updates();
+                }
+            }
+            #[cfg(target_os = "macos")]
             if ui
                 .add_enabled(
                     !self.sparkle_update_busy()
@@ -129,7 +158,7 @@ impl UnifiedApp {
             if ui
                 .add_enabled(
                     !self.sparkle_update_busy()
-                        && crate::platform::homebrew_executable().is_some()
+                        && homebrew_available
                         && !self.applications.is_empty(),
                     egui::Button::new(if self.pending_homebrew_cask_update.is_some() {
                         crate::language::text(language, "apps_checking_homebrew_cask_updates")

@@ -11,6 +11,8 @@ use crate::{CommandSpec, ProcessRunner};
 
 const ADB_VERSION_TIMEOUT: Duration = Duration::from_secs(8);
 const ADB_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+const ADB_INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const MAX_ANDROID_APK_BYTES: u64 = 256 * 1024 * 1024;
 const ADB_STDOUT_LIMIT: usize = 4 * 1024 * 1024;
 const ADB_STDERR_LIMIT: usize = 128 * 1024;
 const MINIMUM_ADB_VERSION: (u32, u32, u32) = (1, 0, 41);
@@ -283,6 +285,52 @@ impl AndroidAdbProvider {
             command_arguments,
             cancellation,
             ADB_COMMAND_TIMEOUT,
+        )
+    }
+
+    /// Installs one already-verified APK on the explicitly selected device while preserving app
+    /// data. The Android package manager remains responsible for package and signer compatibility.
+    pub(crate) fn install_apk(
+        &self,
+        serial: &str,
+        apk_path: &Path,
+        cancellation: &CancellationToken,
+    ) -> Result<AndroidAdbCommandOutput, AppError> {
+        validate_serial(serial)?;
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 应用更新已取消。"));
+        }
+        if !apk_path.is_absolute()
+            || !apk_path
+                .extension()
+                .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("apk"))
+        {
+            return Err(AppError::new("Android 更新包路径无效。"));
+        }
+        let metadata = std::fs::symlink_metadata(apk_path)
+            .map_err(|error| AppError::new(format!("读取 Android 更新包失败：{error}")))?;
+        if !metadata.file_type().is_file()
+            || metadata.len() == 0
+            || metadata.len() > MAX_ANDROID_APK_BYTES
+        {
+            return Err(AppError::new("Android 更新包类型或大小无效。"));
+        }
+        let apk_path = apk_path
+            .canonicalize()
+            .map_err(|error| AppError::new(format!("解析 Android 更新包路径失败：{error}")))?;
+        let adb = self.resolve_adb_path()?;
+        run_adb(
+            &self.runner,
+            &adb,
+            [
+                OsString::from("-s"),
+                OsString::from(serial),
+                OsString::from("install"),
+                OsString::from("-r"),
+                apk_path.into_os_string(),
+            ],
+            cancellation,
+            ADB_INSTALL_TIMEOUT,
         )
     }
 

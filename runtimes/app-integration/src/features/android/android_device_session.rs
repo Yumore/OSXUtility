@@ -2,6 +2,9 @@ use crate::android_adb::{AndroidAdbCommandOutput, AndroidAdbProvider};
 use crate::android_ui_hierarchy::{
     AndroidScreenSize, AndroidUiHierarchy, AndroidUiHierarchyReader,
 };
+use app_core::android_app_update::{
+    evaluate_android_app_update, AndroidAppUpdateStatus, ANDROID_CLEANAD_PACKAGE_ID,
+};
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
@@ -9,6 +12,7 @@ use app_core::pause_token::PauseToken;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, TryLockError, Weak};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -90,6 +94,70 @@ impl AndroidDeviceSession {
                 connection_state: AndroidConnectionState::Device,
                 ..AndroidDeviceInfo::default()
             })
+        })
+    }
+
+    /// Reads the installed official CleanAD version on this explicitly selected device.
+    pub(crate) fn read_cleanad_version(&self) -> Result<String, AppError> {
+        self.with_exclusive(Self::read_cleanad_version_locked)
+    }
+
+    /// Rechecks the installed package, performs an in-place ADB update, and verifies the version
+    /// reported by Android after installation. APK signer checks are enforced by Package Manager.
+    pub(crate) fn install_cleanad_update(
+        &self,
+        apk_path: &Path,
+        expected_version: &str,
+    ) -> Result<String, AppError> {
+        self.with_exclusive(|session| {
+            let current_version = session.read_cleanad_version_locked()?;
+            let update = evaluate_android_app_update(&current_version, expected_version)
+                .map_err(AppError::new)?;
+            if update.status != AndroidAppUpdateStatus::UpdateAvailable {
+                return Err(AppError::new(
+                    "设备上的 Android CleanAD 已是目标版本或更新版本；未安装更新包。",
+                ));
+            }
+            if !session
+                .adb
+                .is_device_ready(&session.serial, &session.cancellation)?
+            {
+                return Err(AppError::new("所选 Android 设备已断开；未执行应用更新。"));
+            }
+            let output =
+                session
+                    .adb
+                    .install_apk(&session.serial, apk_path, &session.cancellation)?;
+            if output.cancelled {
+                return Err(AppError::new(
+                    "Android CleanAD 更新已取消；请重新检查设备版本。",
+                ));
+            }
+            if output.timed_out {
+                return Err(AppError::new(
+                    "Android CleanAD 更新等待超时；请重新检查设备版本后再决定是否重试。",
+                ));
+            }
+            if output.exit_code != Some(0)
+                || !output.stdout.lines().any(|line| line.trim() == "Success")
+            {
+                let detail = output
+                    .stderr
+                    .lines()
+                    .chain(output.stdout.lines())
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .unwrap_or("ADB 未确认安装成功。");
+                return Err(AppError::new(format!("Android CleanAD 更新失败：{detail}")));
+            }
+            let installed_version = session.read_cleanad_version_locked()?;
+            if installed_version != update.latest_version {
+                return Err(AppError::new(format!(
+                    "Android CleanAD 安装后版本为 {installed_version}，与目标版本 {} 不符。",
+                    update.latest_version
+                )));
+            }
+            Ok(installed_version)
         })
     }
 
@@ -192,6 +260,34 @@ impl AndroidDeviceSession {
             &cleanup_token,
         );
         result
+    }
+
+    fn read_cleanad_version_locked(&self) -> Result<String, AppError> {
+        if !self.adb.is_device_ready(&self.serial, &self.cancellation)? {
+            return Err(AppError::new("所选 Android 设备已断开或未授权。"));
+        }
+        let package_path = self.run_shell_locked(&["pm", "path", ANDROID_CLEANAD_PACKAGE_ID])?;
+        ensure_process_succeeded(&package_path, "检查 Android CleanAD 是否已安装")?;
+        if !package_path.stdout.lines().any(|line| {
+            line.trim()
+                .strip_prefix("package:")
+                .is_some_and(|path| !path.trim().is_empty())
+        }) {
+            return Err(AppError::new(
+                "所选 Android 设备未安装官方 Android CleanAD；为避免新装应用，已停止更新。",
+            ));
+        }
+        let details = self.run_shell_locked(&["dumpsys", "package", ANDROID_CLEANAD_PACKAGE_ID])?;
+        ensure_process_succeeded(&details, "读取 Android CleanAD 当前版本")?;
+        let version = details
+            .stdout
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("versionName="))
+            .map(str::trim)
+            .filter(|version| !version.is_empty())
+            .ok_or_else(|| AppError::new("Android 系统没有返回 CleanAD 的版本号。"))?;
+        let update = evaluate_android_app_update(version, version).map_err(AppError::new)?;
+        Ok(update.current_version)
     }
 
     /// Reads enough UI state for a compensating rollback after cancellation. This path is only

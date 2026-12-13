@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub const ANDROID_APP_RELEASE_PAGE: &str =
     "https://ahuamiao.com/sites/other/android-ad-removal-intro.html";
+pub const ANDROID_CLEANAD_PACKAGE_ID: &str = "com.ahuamiao.adcleaner";
 pub const ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION: &str = "0.3.1";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
