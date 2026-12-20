@@ -16,6 +16,8 @@ pub(crate) struct OSXUtilityUpdatePanel {
     #[cfg(target_os = "macos")]
     pending_check: Option<Receiver<Result<SelfUpdateCheckResult, SelfUpdateCheckError>>>,
     #[cfg(target_os = "macos")]
+    checked_channel: Option<UpdateChannel>,
+    #[cfg(target_os = "macos")]
     available_update: Option<sparkle_updates::SparkleUpdate>,
     #[cfg(target_os = "macos")]
     configuration_available: Option<bool>,
@@ -64,6 +66,8 @@ impl Default for OSXUtilityUpdatePanel {
             #[cfg(target_os = "macos")]
             pending_check: None,
             #[cfg(target_os = "macos")]
+            checked_channel: None,
+            #[cfg(target_os = "macos")]
             available_update: None,
             #[cfg(target_os = "macos")]
             configuration_available: None,
@@ -87,6 +91,7 @@ impl OSXUtilityUpdatePanel {
     ) -> Option<String> {
         #[cfg(target_os = "macos")]
         {
+            self.invalidate_other_channel(preferences.update_channel);
             let mut preferences_changed = false;
             if !self.automatic_check_started {
                 self.automatic_check_started = true;
@@ -201,6 +206,7 @@ impl OSXUtilityUpdatePanel {
                         }
                     });
             });
+            self.invalidate_other_channel(preferences.update_channel);
             if ui
                 .add_enabled(
                     self.pending_check.is_none() && controls_enabled,
@@ -260,6 +266,7 @@ impl OSXUtilityUpdatePanel {
             if ui
                 .add_enabled(
                     self.pending_check.is_none()
+                        && self.checked_channel == Some(preferences.update_channel)
                         && sparkle_installer::can_install(&update.app, update),
                     egui::Button::new(language::text(language, "self_update_install_relaunch")),
                 )
@@ -281,6 +288,23 @@ impl OSXUtilityUpdatePanel {
     }
 
     #[cfg(target_os = "macos")]
+    fn invalidate_other_channel(&mut self, channel: UpdateChannel) {
+        if self
+            .checked_channel
+            .is_some_and(|checked| checked != channel)
+        {
+            // Every check owns a fresh receiver. Dropping it also discards late replies.
+            self.pending_check = None;
+            self.checked_channel = None;
+            self.available_update = None;
+            self.configured_feed_url = None;
+            self.status_key = None;
+            self.status_detail = None;
+            self.automatic_check_started = false;
+        }
+    }
+
+    #[cfg(target_os = "macos")]
     fn start_check(&mut self, channel: UpdateChannel) {
         if self.pending_check.is_some() {
             return;
@@ -290,6 +314,7 @@ impl OSXUtilityUpdatePanel {
             let result = check_current_app_update(channel);
             let _ = sender.send(result);
         });
+        self.checked_channel = Some(channel);
         self.available_update = None;
         self.status_key = Some("self_update_checking");
         self.status_detail = None;
@@ -415,4 +440,38 @@ fn current_epoch_seconds() -> u64 {
 fn automatic_check_is_due(last_check: Option<u64>) -> bool {
     let now = current_epoch_seconds();
     last_check.is_none_or(|last| now < last || now.saturating_sub(last) >= 24 * 60 * 60)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switching_channel_detaches_old_request_and_invalidates_status() {
+        let (sender, receiver) = mpsc::channel();
+        let mut panel = OSXUtilityUpdatePanel {
+            pending_check: Some(receiver),
+            checked_channel: Some(UpdateChannel::Nightly),
+            available_update: None,
+            configuration_available: Some(true),
+            automatic_check_started: true,
+            status_key: Some("self_update_available"),
+            status_detail: None,
+            configured_feed_url: Some("nightly".into()),
+        };
+        panel.invalidate_other_channel(UpdateChannel::Nightly);
+        assert!(panel.pending_check.is_some());
+        panel.invalidate_other_channel(UpdateChannel::Stable);
+        assert!(panel.pending_check.is_none());
+        assert!(panel.checked_channel.is_none());
+        assert!(panel.status_key.is_none());
+        assert!(panel.configured_feed_url.is_none());
+        assert!(!panel.automatic_check_started);
+        assert!(sender
+            .send(Ok(SelfUpdateCheckResult {
+                update: None,
+                feed_url: "stale".into(),
+            }))
+            .is_err());
+    }
 }

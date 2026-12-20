@@ -37,3 +37,5 @@ cargo check --locked --offline -j 4 -p app-platform-posix -p app-integration \
 - **R1**　macOS 离线 cargo check 覆盖 app-unified 和两个打包器，退出 0。iconutil 成功从新目录生成 ICNS，未修改原始 PNG。
 
 - **R2**　cleanad_confirmation_binds_device_versions_and_artifact 通过，覆盖相同计划、换设备、已装版本变化、目标变化、同版本摘要变化。静态核对安装只在校验之后执行。未连接 ADB。
+
+- **R3**　switching_channel_detaches_old_request_and_invalidates_status 通过。模拟 Nightly 切至 Stable 后旧响应无法送达。未请求实际更新源或执行替换。
