@@ -412,3 +412,35 @@ fn normalize_lexically(path: &Path) -> PathBuf {
     }
     normalized
 }
+
+#[test]
+fn approval_distinguishes_existing_reads_from_new_workspace_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let params = serde_json::json!({"path": "data/item.txt"});
+    assert!(resolve_workspace_target(&root, &params, false).is_err());
+    let path = resolve_workspace_target(&root, &params, true).unwrap();
+    assert_eq!(path, root.join("data").join("item.txt"));
+    std::fs::create_dir(root.join("data")).unwrap();
+    std::fs::write(&path, b"item").unwrap();
+    assert_eq!(resolve_workspace_target(&root, &params, false).unwrap(), path);
+    for target in ["data", "../outside", "~/outside"] {
+        let params = serde_json::json!({"path": target});
+        assert!(resolve_workspace_target(&root, &params, true).is_err());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn approval_rechecks_the_workspace_after_a_directory_is_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let params = serde_json::json!({"path": "data/item.txt"});
+    std::fs::create_dir(root.join("data")).unwrap();
+    assert!(resolve_workspace_target(&root, &params, true).is_ok());
+    std::fs::remove_dir(root.join("data")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.join("data")).unwrap();
+    assert!(resolve_workspace_target(&root, &params, true).is_err());
+    assert!(!outside.path().join("item.txt").exists());
+}

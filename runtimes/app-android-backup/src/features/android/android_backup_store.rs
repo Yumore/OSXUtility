@@ -1127,3 +1127,27 @@ fn ensure_path_safe(path: &Path) -> Result<(), AppError> {
     }
     Ok(())
 }
+
+#[test]
+fn export_never_overwrites_and_extra_files_block_backup_deletion() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let manifest = root.join("manifest.json");
+    write_export_file(&manifest, b"{}").unwrap();
+    assert!(write_export_file(&manifest, b"replacement").is_err());
+    assert_eq!(std::fs::read(&manifest).unwrap(), b"{}");
+    assert_eq!(validate_deletable_backup_directory(&root).unwrap(), manifest);
+    let extra = root.join("notes.txt");
+    std::fs::write(&extra, b"keep").unwrap();
+    assert!(validate_deletable_backup_directory(&root).is_err());
+    assert_eq!(std::fs::read(&extra).unwrap(), b"keep");
+    assert!(manifest.exists());
+}
+
+#[test]
+fn invalid_backup_ids_stop_before_filesystem_access() {
+    for id in ["", "../other", "a/b", "backup.json", &"a".repeat(81)] {
+        assert!(AndroidBackupStore.inspect(id).is_err());
+    }
+    assert!(validate_backup_id("abcd-1234").is_ok());
+}

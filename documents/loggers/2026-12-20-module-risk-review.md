@@ -53,3 +53,109 @@ cargo check --locked --offline -j 4 -p app-platform-posix -p app-integration \
 - **R9**　编排器单测覆盖默认、绝对路径覆盖、拒绝相对路径。检查脚本、编排器、CLI 环境传递和 bash -n scripts/build-release.sh。本机没有 Windows 执行环境，未生成 EXE 或发行清单。
 
 - **R10**　静态比对 36 个变体的平台条件、侧栏顺序、13 个进入回调、离页分支和中央渲染。macOS 20 个入口逐一唯一，模拟更新源断开、成功和延迟并存及清空旧报告均通过。10 包合计 536 项通过。重新链接主程序、扩展及打包工具，复测严格拦截和预览包签名通过。
+
+## 修复后复核（2026-12-20）
+
+使用本机 x86_64 macOS 和锁定依赖。以下命令关闭调试符号以控制构建体积，使用 dev/test 配置。
+
+```sh
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+cargo build --offline --locked -j 6 -p app-unified -p finder-uninstall-extension \
+  -p app-macos-packager -p app-license-collector -p app-linux-packager
+cargo test --offline --locked -j 6 -p app-core -p app-unified -p app-integration \
+  -p app-macos-packager -p app-linux-packager -p app-license-collector \
+  -p app-android-backup -p app-platform-posix -p app-agent -p build-orchestrator \
+  --lib --bins --no-fail-fast --message-format short
+cargo test --offline --locked -j 6 -p app-core --test ccleaner_download_organizer_contract \
+  --test kudu_privacy_shield_isolated --message-format short
+```
+
+| 验证项 | 已取得的证据 |
+| --- | --- |
+| 十包库及二进制测试 | 541 通过，0 失败，0 忽略。core 451、unified 62、integration 21、Agent 2、Android 备份 2、POSIX 1、macOS 打包 1、构建编排 1。Linux 打包与许可采集两个目标没有内嵌单测，另做实物验证。 |
+| core 两个隔离测试目标 | 下载整理契约 7 项、隐私保护 8 项通过。与库测试复用部分用例，单列计数。 |
+| 补充测试 | 临时目录内验证备份导出拒绝覆盖、删除前检查和非法 ID。按两种计划定义核对历史和到期基准。验证 Agent 新建与读取授权目标及 Unix 路径替换。不写用户的计划、备份和信任配置。 |
+| Linux 归档 | 用本机 Go 交叉编译的 amd64、arm64 最小样本分别调用 package-unified-linux，两个 tar.gz 各 121 个条目。解包比对样本内容和 0755 权限、图标、桌面入口、架构、声明与 Machunt 许可。未编译 Linux GUI。 |
+| 其他边界 | 未运行 Windows 工具链或真实设备任务，未进行 GUI 操作、公证或外部发布。现有 Homebrew 未使用函数警告和 block 0.1.6 未来兼容警告仍在。 |
+
+<details>
+<summary>R4 许可文本缺件明细，两个 macOS 目标的 72 项完全相同</summary>
+
+下列版本和许可表达式来自当前锁文件对应的 Cargo 元数据。缺件表示采集器未取得随包文本，需按相应上游版本核对。
+
+```text
+alloc-stdlib 0.3.0 (BSD-3-Clause)
+ascii_tree 0.1.1 (MIT)
+asn1-rs-impl 0.2.0 (MIT/Apache-2.0)
+block 0.1.6 (MIT)
+block2 0.5.1 (MIT)
+burnout-wim 3.4.1 (MIT)
+cranelift-assembler-x64 0.135.8 (Apache-2.0 WITH LLVM-exception)
+cranelift-assembler-x64-meta 0.135.8 (Apache-2.0 WITH LLVM-exception)
+cranelift-bitset 0.135.8 (Apache-2.0 WITH LLVM-exception)
+cranelift-isle 0.135.8 (Apache-2.0 WITH LLVM-exception)
+cranelift-srcgen 0.135.8 (Apache-2.0 WITH LLVM-exception)
+crc-catalog 2.5.0 (MIT OR Apache-2.0)
+dispatch 0.2.0 (MIT)
+dispatch2 0.3.1 (Zlib OR Apache-2.0 OR MIT)
+egui_extras 0.33.3 (MIT OR Apache-2.0)
+enum-map 2.7.3 (MIT OR Apache-2.0)
+enum-map-derive 0.17.0 (MIT OR Apache-2.0)
+eventsource-stream 0.2.3 (MIT OR Apache-2.0)
+hadris-common 2.5.0 (MIT)
+hadris-fixed 2.5.0 (MIT)
+hadris-io 2.5.0 (MIT)
+hadris-iso 2.5.0 (MIT)
+hadris-macros 2.5.0 (MIT)
+hadris-part 2.5.0 (MIT)
+hadris-path 2.5.0 (MIT)
+jsonschema 0.18.3 (MIT)
+mac-notification-sys 0.6.15 (MIT/Apache-2.0)
+malloc_buf 0.0.6 (MIT)
+objc-foundation 0.1.1 (MIT)
+objc-sys 0.3.5 (MIT)
+objc2 0.5.3 (MIT)
+objc2 0.6.5 (MIT)
+objc2-app-kit 0.2.2 (MIT)
+objc2-av-foundation 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-avf-audio 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-cloud-kit 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-core-audio 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-core-audio-types 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-core-data 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-core-foundation 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-core-graphics 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-core-image 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-core-media 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-core-text 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-core-video 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-encode 4.1.0 (MIT)
+objc2-finder-sync 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-foundation 0.2.2 (MIT)
+objc2-foundation 0.3.2 (MIT)
+objc2-image-io 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-io-kit 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-media-toolbox 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-metal 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-open-directory 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-quartz-core 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc2-service-management 0.3.2 (Zlib OR Apache-2.0 OR MIT)
+objc_id 0.1.1 (MIT)
+profiling 1.0.18 (MIT OR Apache-2.0)
+pulley-interpreter 48.0.8 (Apache-2.0 WITH LLVM-exception)
+pulley-macros 48.0.8 (Apache-2.0 WITH LLVM-exception)
+tinyzip 0.4.0 (MIT)
+wasm-encoder 0.245.1 (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)
+wasmparser 0.245.1 (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)
+wasmtime-internal-component-util 48.0.8 (Apache-2.0 WITH LLVM-exception)
+wasmtime-internal-core 48.0.8 (Apache-2.0 WITH LLVM-exception)
+wasmtime-internal-jit-icache-coherence 48.0.8 (Apache-2.0 WITH LLVM-exception)
+wasmtime-internal-versioned-export-macros 48.0.8 (Apache-2.0 WITH LLVM-exception)
+yara-x 1.22.1 (BSD-3-Clause)
+yara-x-macros 1.22.1 (BSD-3-Clause)
+yara-x-parser 1.22.1 (BSD-3-Clause)
+yara-x-proto 1.22.1 (BSD-3-Clause)
+zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
+```
+
+</details>

@@ -1282,3 +1282,34 @@ fn new_run_id() -> Result<String, String> {
         COUNTER.fetch_add(1, Ordering::Relaxed)
     ))
 }
+
+#[test]
+fn schedule_edit_keeps_run_history_and_only_resets_due_time_on_change() {
+    let current: KuduScheduleEntry = from_value(serde_json::json!({
+        "id": "task-1", "name": "Daily scan", "enabled": true, "frequency": "daily",
+        "day": 0, "hour": 9, "minute": 0, "tasks": ["cleaner:system"], "autoApply": false,
+        "lastRunAt": "2026-12-18T09:01:00.000Z", "lastRunStatus": "failed",
+        "createdAt": "2026-12-10T09:00:00.000Z", "lastDueAt": "2026-12-18T09:00:00.000Z"
+    })).unwrap();
+    let now = "2026-12-19T08:00:00.000Z";
+    let mut edited = current.clone();
+    edited.last_run_at = None;
+    edited.last_run_status = KuduScheduleRunStatus::Never;
+    edited.last_due_at = None;
+    for hour in [9, 10] {
+        edited.hour = hour;
+        let saved = normalize_user_save(
+            std::slice::from_ref(&current),
+            std::slice::from_ref(&edited),
+            now.to_owned(),
+        );
+        assert_eq!(saved[0].last_run_at, current.last_run_at);
+        assert_eq!(saved[0].last_run_status, KuduScheduleRunStatus::Failed);
+        let expected = if hour == current.hour {
+            current.last_due_at.as_deref()
+        } else {
+            Some(now)
+        };
+        assert_eq!(saved[0].last_due_at.as_deref(), expected);
+    }
+}
