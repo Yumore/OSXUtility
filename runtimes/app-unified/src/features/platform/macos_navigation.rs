@@ -386,3 +386,13 @@ fn navigation_button(ui: &egui::Ui, label: &str, selected: bool) -> Button<'stat
         ))
         .truncate()
 }
+
+#[test]
+fn macos_navigation_links_every_available_page_once() {
+    let mut links = GROUPS.iter().flat_map(|(_, items)| items.iter().map(|item| item.page)).collect::<Vec<_>>();
+    links.push(PREFERENCES.page);
+    assert_eq!(links.len(), Page::ALL.len());
+    for page in Page::ALL {
+        assert_eq!(links.iter().filter(|&item| item == page).count(), 1, "{page:?}");
+    }
+}

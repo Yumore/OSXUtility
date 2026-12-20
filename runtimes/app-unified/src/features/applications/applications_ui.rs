@@ -116,9 +116,7 @@ impl UnifiedApp {
                     .iter()
                     .any(|app| app.sparkle_feed_url.is_some() || app.has_app_store_receipt)
                     || (homebrew_available && !self.applications.is_empty());
-                let checking_any = self.pending_sparkle_check.is_some()
-                    || self.pending_homebrew_cask_update.is_some()
-                    || self.pending_app_store_update.is_some();
+                let checking_any = self.update_checks.is_running();
                 if ui
                     .add_enabled(
                         can_check_all && !self.sparkle_update_busy(),
@@ -144,7 +142,7 @@ impl UnifiedApp {
                             .applications
                             .iter()
                             .any(|app| app.sparkle_feed_url.is_some()),
-                    egui::Button::new(if self.pending_sparkle_check.is_some() {
+                    egui::Button::new(if self.update_checks.pending_sparkle_check.is_some() {
                         crate::language::text(language, "apps_checking_sparkle_updates")
                     } else {
                         crate::language::text(language, "apps_check_sparkle_updates")
@@ -160,7 +158,7 @@ impl UnifiedApp {
                     !self.sparkle_update_busy()
                         && homebrew_available
                         && !self.applications.is_empty(),
-                    egui::Button::new(if self.pending_homebrew_cask_update.is_some() {
+                    egui::Button::new(if self.update_checks.pending_homebrew_cask_update.is_some() {
                         crate::language::text(language, "apps_checking_homebrew_cask_updates")
                     } else {
                         crate::language::text(language, "apps_check_homebrew_cask_updates")
@@ -178,7 +176,7 @@ impl UnifiedApp {
                             .applications
                             .iter()
                             .any(|app| app.has_app_store_receipt),
-                    egui::Button::new(if self.pending_app_store_update.is_some() {
+                    egui::Button::new(if self.update_checks.pending_app_store_update.is_some() {
                         crate::language::text(language, "apps_checking_app_store_updates")
                     } else {
                         crate::language::text(language, "apps_check_app_store_updates")
@@ -220,21 +218,21 @@ impl UnifiedApp {
             );
         }
         #[cfg(target_os = "macos")]
-        if self.pending_sparkle_check.is_some() {
+        if self.update_checks.pending_sparkle_check.is_some() {
             loading(
                 ui,
                 crate::language::text(language, "apps_checking_signed_feeds"),
             );
         }
         #[cfg(target_os = "macos")]
-        if self.pending_homebrew_cask_update.is_some() {
+        if self.update_checks.pending_homebrew_cask_update.is_some() {
             loading(
                 ui,
                 crate::language::text(language, "apps_checking_installed_casks"),
             );
         }
         #[cfg(target_os = "macos")]
-        if self.pending_app_store_update.is_some() {
+        if self.update_checks.pending_app_store_update.is_some() {
             loading(
                 ui,
                 crate::language::text(language, "apps_checking_app_store_updates"),
@@ -275,7 +273,7 @@ impl UnifiedApp {
             }
         }
         #[cfg(target_os = "macos")]
-        if let Some(report) = self.sparkle_check_report.clone() {
+        if let Some(report) = self.update_checks.sparkle_check_report.clone() {
             ui.label(format!(
                 "{} · {}: {} · {}: {} · {}: {} · {}: {} · {}: {}",
                 crate::language::text(language, "apps_sparkle_feeds"),
@@ -343,7 +341,7 @@ impl UnifiedApp {
             }
         }
         #[cfg(target_os = "macos")]
-        if let Some(report) = self.homebrew_cask_update_report.clone() {
+        if let Some(report) = self.update_checks.homebrew_cask_update_report.clone() {
             ui.label(format!(
                 "{} · {}: {} · {}: {} · {}: {} · {}: {}",
                 crate::language::text(language, "apps_homebrew_casks"),
@@ -407,7 +405,7 @@ impl UnifiedApp {
             }
         }
         #[cfg(target_os = "macos")]
-        if let Some(report) = self.app_store_update_report.clone() {
+        if let Some(report) = self.update_checks.app_store_update_report.clone() {
             ui.label(format!(
                 "{} · {}: {} · {}: {} · {}: {} · {}: {} · {}: {}",
                 crate::language::text(language, "apps_app_store_updates"),

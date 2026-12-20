@@ -165,3 +165,7 @@ OCR 探测、语言和识别分别限时 3、5、60 秒，标准输出限 1 MiB�
 ### R9 · 允许显式指定 Windows 工具链并区分产物阶段
 
 保留仓库内默认路径，增加 PowerShell 参数 -MinGWBinDirectory 和环境变量 OSXUTILITY_MINGW_BIN。启动时核对 gcc 目标及 windres 可用性，向后续 Cargo 传递同一组路径，区分 Release 编译和部署、发行。仍须提供可信的 Windows GNU 工具链。
+
+### R10 · 把页面路由和应用更新检查移出主窗口
+
+[页面路由](../../runtimes/app-unified/src/features/platform/page_router.rs)统一声明页面及平台条件，非 macOS 侧栏据此生成，导航标签和渲染均作穷尽匹配。保留离页清理的顺序。macOS 仍用分组导航，测试按实际 Page 列表核对。[应用检查](../../runtimes/app-unified/src/features/applications/update_checks.rs)集中持有 Sparkle、Homebrew Cask、App Store 的请求、报告和轮询，重新扫描时一并失效。主入口保留全局轮询和退出逻辑，未移除旧 app-ui。
