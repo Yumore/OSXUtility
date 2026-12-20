@@ -1,0 +1,127 @@
+# OSXUtility 模块遗漏与风险复核（2026-12-20）
+
+基线 `main` / `c5b17ddd3`。配套阅读[工程业务逻辑总览](../demands/2026-12-13-工程业务逻辑总览.md)，其中有调用图、平台路由和数据所有者。
+
+**先恢复可构建性，再处理两条升级链的版本一致性。** 36 个 Page 变体在适用平台均能找到导航和中央分派，优先问题出在构建输入、异步结果归属和外部工具边界。下列 P0 阻断主程序构建，P1 涉及用户确认的操作对象或发行依据，P2 影响结果完整性、响应或可维护性。优先级是本轮建议。静态确认表示代码路径可确定，实际后果仍需相应环境复现。
+
+## 1. 工作区逐包盘点
+
+按根 [Cargo.toml](../../Cargo.toml) 和 Cargo metadata 列出全部 18 个成员。文件数统计各成员内 Git 跟踪的 `.rs`，含构建脚本和测试，共 766 个。统计用于界定范围，未逐行审查全部文件。
+
+| 成员 / 入口 | 文件数 | 调用关系、业务结果与边界 |
+| --- | ---: | --- |
+| [app-unified](../../runtimes/app-unified/src/main.rs) | 291 | 默认桌面入口。装配能力、页面、worker、历史和独立命令模式。直接接入下列业务库及系统工具，见 R1–R8、R10。 |
+| [app-core](../../runtimes/app-core/src/lib.rs) | 143 | 定义扫描、计划、确认、事件、设备与更新契约，执行规则判断。平台是否落实契约需另测。 |
+| [app-integration](../../runtimes/app-integration/src/lib.rs) | 45 | 命令、ADB 会话、引擎、发布服务。依赖 core、备份库，Windows 下再接 Windows provider。设备版本检查与安装分两次调用，见 R2。 |
+| [app-platform-posix](../../runtimes/app-platform-posix/src/lib.rs) | 17 | 接 core，提供系统清理、隐私、计划、历史、恶意文件处置及密钥存储。Unix Hosts、包管理等另在 GUI。 |
+| [app-platform-windows](../../runtimes/app-platform-windows/src/lib.rs) | 134 | 对接 core、备份和 NTFS，承担注册表、服务、迁移、清理与审计。GUI 和 CLI 都有调用，需各测确认与失败分支。 |
+| [app-android-backup](../../runtimes/app-android-backup/src/features/android/android_backup_store.rs#L357) | 4 | 校验清单，暂存、重命名提交，另支持列表、导出、删除及旧备份发现。设备写回由会话层执行。 |
+| [app-fast-ntfs](../../runtimes/app-fast-ntfs/src/lib.rs#L31) | 1 | 返回大文件候选或取消。[Windows 调用方](../../runtimes/app-platform-windows/src/features/storage/large_file_scan.rs#L235) 复核候选，失败时回退遍历，取消时退出。 |
+| [app-agent](../../runtimes/app-agent/src/lib.rs) | 25 | 会话、项目与扩展信任、工具审批、模型配置。对接锁定的 pi-rust，本地补丁覆盖 rpi-cli，升级需回归两端。 |
+| [app-material](../../runtimes/app-material/src/lib.rs) | 2 | 提供主题、调色板、字号和控件尺寸。由统一端应用，需验证主题切换和长文本。 |
+| [app-ui](../../runtimes/app-ui/src/main.rs) | 64 | 旧 Windows GUI 仍属于 workspace，依赖 core、integration、Windows。仅改这里不会更新统一发行 GUI。 |
+| [app-cli](../../runtimes/app-cli/src/main.rs) | 33 | 支持运维、Android 与 Windows 命令，直接依赖 Windows 库。另有[发行二进制](../../runtimes/app-cli/src/release_main.rs)。 |
+| [finder-uninstall-extension](../../runtimes/finder-uninstall-extension/src/main.rs#L69) | 1 | Finder 选择应用并构造 URL，主程序[校验路径](../../runtimes/app-unified/src/features/applications/finder_uninstall.rs#L313)后跳到卸载审查。依赖扩展被正确装包。 |
+| [app-htcondor-installer](../../runtimes/app-htcondor-installer/src/main.rs#L66) | 1 | 独立安装器，按平台或 Windows 节点角色分流。区分计划、试运行和实际安装。 |
+| [build-orchestrator](../../runtimes/build-orchestrator/src/main.rs#L87) | 1 | Windows 构建锁、工具链校验和动作分派。Validate、Release、FinalizeRelease 覆盖不同，见 R9。 |
+| [app-macos-packager](../../runtimes/app-macos-packager/src/main.rs#L24) | 1 | 检查主程序及扩展架构，组装 .app、菜单栏助手、图标、规则和许可。见 R1、R4。 |
+| [app-linux-packager](../../runtimes/app-linux-packager/src/main.rs#L41) | 1 | 检查 ELF、图标和规则库，打出 tar.gz。缺默认规则库可告警，图标缺失会失败。 |
+| [app-macos-iso-packager](../../runtimes/app-macos-iso-packager/src/main.rs#L17) | 1 | Ubuntu 26.04 上校验已有 .app，借助 xorriso 生成 ISO。需单独验证输入包与输出镜像。 |
+| [app-license-collector](../../runtimes/app-license-collector/src/main.rs#L55) | 1 | 从 Cargo metadata 和 tree 汇总清单及缺件列表，采集目标与来源有限，见 R4。 |
+
+`runtimes/android-cleanad` 为独立 Git 子模块。桌面更新走官方发布清单和 ADB，不直接构建子模块。工具链、vendor、预置 EXE、规则库与上游脚本不计为工作区成员。仓库已有二进制不能证明本基线可以重建。
+
+## 2. 优先问题与验收条件
+
+### R1 · P0 · 资源删除后仍有编译和打包依赖
+
+- **已定位**　提交 `8dbaae918` 删除 `OSXUtility/`。统一端[语言映射](../../runtimes/app-unified/src/features/platform/language.rs#L9603)仍用 `include_str!` 引入 10 份翻译，[托盘](../../runtimes/app-unified/src/features/platform/application_tray.rs#L127)与[关于页](../../runtimes/app-unified/src/features/system/about_panel.rs#L5)各用 `include_bytes!` 引入一张 PNG。12 个路径均不存在，运行时切换语言或禁用托盘无法补齐编译输入。
+- **第二处阻断**　即使绕过主程序构建，[macOS 打包器](../../runtimes/app-macos-packager/src/main.rs#L338)仍需整套 AppIcon 和 Machunt-LICENSE.txt，[Linux 打包器](../../runtimes/app-linux-packager/src/main.rs#L59)仍需 256px PNG。[仓库声明](../../ThirdPartyNotices.md#L29)和[随包声明](../../LICENSES/ThirdPartyNotices.md#L17)还写有已删除的脚本和许可路径。主包 Info.plist 由模板生成，无需据此恢复整个旧应用目录。
+- **建议与验收**　只迁移仍使用的翻译、图标和许可，统一编译与打包路径并同步声明。干净检出后检查三端 GUI、实际组装 .app 和 tar.gz，核对语言回退、托盘、关于页、Finder 扩展及许可文件。加一项构建前资源检查，同时覆盖运行时复制路径。
+
+### R2 · P1 · CleanAD 确认目标与安装目标可能不同
+
+[确认框](../../runtimes/app-unified/src/features/android/android_device_panel.rs#L1506)显示设备、当前版本、目标版本和来源。[启动安装](../../runtimes/app-unified/src/features/android/android_device_panel.rs#L1468)只把设备会话、来源和取消令牌传给服务。[服务](../../runtimes/app-integration/src/features/android/android_cleanad_update.rs#L51)再次读取清单，依据第二份清单下载。[会话](../../runtimes/app-integration/src/features/android/android_device_session.rs#L107)校验当前版本仍低于新目标，未与确认时的版本对比。包名、文件摘要、就绪状态和安装后版本回读都已有校验。
+
+**静态确认的缺口**　若用户看到 A → B，确认前后清单改为 C，后续校验可能全部通过并安装 C。设备已经从 A 变为另一低于目标的版本时也可能继续。[原升级记录](2026-12-13-application-upgrade-optimization.md)里“拒绝并发变化”的描述范围过宽。
+
+**验收**　将设备、原版本、目标版本、来源与制品标识绑定到同次确认。模拟清单变化和设备版本变化，两种情况都应停止并提示重查，安装调用次数为零。另测未变化时只安装一次并回读目标。
+
+### R3 · P1 · macOS 自更新切换通道后可保留旧结果
+
+[通道设置](../../runtimes/app-unified/src/features/platform/user_preferences.rs#L21)区分 Stable、Beta、Nightly。[切换处理](../../runtimes/app-unified/src/features/applications/osxutility_update.rs#L216)只重置检查时间和自动检查标记，未清除已显示的更新。[异步返回](../../runtimes/app-unified/src/features/applications/osxutility_update.rs#L90)未比对请求通道。旧检查仍在进行时，[start_check](../../runtimes/app-unified/src/features/applications/osxutility_update.rs#L284)还会直接返回。[安装助手](../../runtimes/app-unified/src/features/applications/osxutility_update_worker.rs#L278)核验已装应用和来源信息，未接收当前通道。
+
+**验收**　先关闭自动检查，查到仅 Nightly 可见的更新后改选 Stable，旧候选和安装入口应立即失效。再开启自动检查，延迟旧请求到切换后返回，旧结果应丢弃并确保新检查实际发出。建议请求携带通道和序号，交接安装前再比对一次。
+
+### R4 · P1 · 许可采集范围与发行范围不一致
+
+[采集器](../../runtimes/app-license-collector/src/main.rs#L55)将 metadata 和 tree 固定到 x86_64-apple-darwin，依赖树只取 app-unified，且[过滤到 registry 来源](../../runtimes/app-license-collector/src/main.rs#L162)。arm64、扩展独有依赖及 Git/path 依赖无法仅凭此报告确认覆盖。[手工声明](../../LICENSES/ThirdPartyNotices.md)已有 pi-rust 和 lz4_flex 记录，不能据此断言这些许可缺失。[缺件告警](../../runtimes/app-macos-packager/src/main.rs#L364)仍允许本地预览包生成。
+
+**验收**　以实际目标和随包二进制的依赖并集对照自动清单、手工声明与包内文件。模拟缺件，确认预览包有明确标记，正式发行不能将该结果视为通过。此项仅评价清单完整性。
+
+### R5 · P2 · Android 配方状态与可操作入口分离
+
+[诊断服务](../../runtimes/app-integration/src/features/android/android_diagnostics.rs#L256)读取配方目录和匹配状态，[统一设备页](../../runtimes/app-unified/src/features/android/android_device_panel.rs#L1955)显示实现等级。[AndroidRecipeRunner](../../runtimes/app-integration/src/features/android/android_recipe_runner.rs#L522)已有只读预览、路线导航和单项开关操作，但[仅 Windows 编译导出](../../runtimes/app-integration/src/lib.rs#L134)。对 18 个成员检索类型及 `run_read_only_route`、`apply_single_ui_toggle` 等方法，只找到声明、实现和导出，未找到 GUI 或 CLI 调用。专用清理、通知和 Quick Apps 各有独立流程，不受该结论外推。
+
+**验收**　如仅提供诊断，界面应明确“配方实现等级”和“本端可用动作”。若要开放执行，先打通设备与页面身份校验、预览、确认、备份、取消和回读，验证不支持的设备只显示诊断。
+
+### R6 · P2 · 下载列表截断和通知漏报
+
+[Endpoint::tasks](../../runtimes/app-unified/src/features/downloads/downloads.rs#L393)读取活动任务，等待和停止队列各固定请求偏移 0、数量 100，无翻页。[刷新处理](../../runtimes/app-unified/src/features/downloads/downloads_ui.rs#L497)直接替换快照。[终态比较](../../runtimes/app-unified/src/features/downloads/downloads.rs#L609)要求上一轮有相同 gid，首次出现即完成的短任务也不会产生通知。此处涉及可见性，未发现据此删除下载文件的逻辑。
+
+**验收**　模拟两类队列各 101 条及跨页移动，逐页去重或明确显示限制。区分首次载入的历史和本次新增的任务，短任务成功、失败各通知一次，重启不重复通知。
+
+### R7 · P2 · 外部命令等待和 Activity 消息积压
+
+- [OCR](../../runtimes/app-unified/src/features/screenshots/ocr.rs#L30) 的探测、语言列表、识别均用同步 output，识别文本收齐才截断。[截图页](../../runtimes/app-unified/src/features/screenshots/screenshots_ui.rs#L596)在 worker 运行，等待期间多项操作禁用。若外部进程挂起，未见本路径主动超时回收。Linux [包管理命令](../../runtimes/app-unified/src/features/packages/linux_operations.rs#L201)限制输出字节，但 wait 无时限。包管理涉及系统事务，超时后应先确认进程和库存状态，避免盲目重试。
+- [Activity 中心](../../runtimes/app-unified/src/features/automation/activity_task_center.rs#L28)有已完成任务和日志留存上限，[发送端](../../runtimes/app-unified/src/features/automation/activity_task_reporter.rs#L67)也对相同阶段和百分比节流。但传输使用无界通道，UI 每轮读取直到队列为空。密集不同进度或日志可能延迟渲染，尚无实测卡顿数据。
+
+**验收**　用可控的无响应子进程和高频日志源验证超时提示、临时文件清理、切页响应、取消及终态送达。按单帧时间预算读取，合并重复进度并保留失败和完成事件。
+
+### R8 · P2 · 偏好迁移失败缺少反馈
+
+[偏好加载](../../runtimes/app-unified/src/features/platform/user_preferences.rs#L169)在 macOS 首次初始化、Windows 旧配置导入及语言归一化等路径忽略部分 save 返回值。保存本身有临时文件、刷盘和替换。目录不可写时可能出现本次生效、下次再次迁移的现象，未验证实机发生率。
+
+**验收**　在临时配置目录模拟只读、空间不足及旧格式，允许继续运行并提示持久化失败，恢复可写后重试，重启不重复迁移。
+
+### R9 · P2 · Windows 构建依赖与产物阶段
+
+[BuildRust.ps1](../../scripts/BuildRust.ps1#L17)强制检查项目内 MinGW。当前检出缺少 `runtimes/toolchains/mingw/mingw64/bin/gcc.exe`，已有[手动准备说明](../../mingw.md)。这是该脚本的环境前提，未在 Windows 运行。另据[动作分派](../../runtimes/build-orchestrator/src/main.rs#L101)和[构建参数](../../runtimes/build-orchestrator/src/main.rs#L421)，Validate 包含整个工作区，Release 只编译统一端和 CLI，BuildMain / FinalizeRelease 才委托发行工具。
+
+**验收**　在干净 Windows 环境验证 gcc、windres 和目标工具链，分开记录 Validate、Release、发行目录和清单校验。现有根目录 EXE 不参与当前源码验证。
+
+### R10 · P2 · 统一入口集中维护多套状态，旧 GUI 仍并存
+
+统一端 main.rs 共 10,533 行，同时维护 [UnifiedApp 状态](../../runtimes/app-unified/src/main.rs#L585)、[任务轮询](../../runtimes/app-unified/src/main.rs#L6033)、[离页清理](../../runtimes/app-unified/src/main.rs#L8959)、侧栏及中央渲染。macOS 导航单独定义，旧 app-ui 也有同名业务面板。新增页面若只改渲染分支，可能遗漏另一套导航、后台结果消费或离页清理。当前页面名称核对没有发现缺项。
+
+**验收**　新页面至少核对目标 cfg、可见导航、渲染、后台轮询、离页与退出。优先把相同业务的请求参数、在途状态和返回处理放在同一模块，再从主窗口调用。可先用两条更新链验证这种组织方式，避免同时改动无关页面。
+
+## 3. 按功能目录补充验收
+
+以下覆盖 [app-unified/src/features](../../runtimes/app-unified/src/features/) 的 15 个一级目录。表中列出后续验收场景，未观察到的失败不计为已发生缺陷。
+
+| 目录 | 从入口追到的行为 | 尚需验证的边界 |
+| --- | --- | --- |
+| platform | 启动探测、偏好迁移、导航、托盘和语言回退 | R1、R8，缺工具和损坏配置下仍可进入设置 |
+| applications | 清单、集合、多源检查、Finder 请求、废纸篓恢复和自更新交接 | R3，单来源失联不遗留其他轮次报告，恢复目标冲突不覆盖 |
+| packages | MacPorts 队列、Brew、mas、Repo Store、Windows 更新与 Linux 库存回读 | R7，Linux 管理器变化或授权取消。pacman 的升级为全系统动作，确认范围应与命令一致 |
+| android | ADB 候选与 serial、诊断、备份、设备设置和 CleanAD | R2、R5，双设备切换、断连、恢复目标不符、安装超时后重查 |
+| agent | 模型目录、本地会话、RemoteDriver、项目与扩展授权 | [离页清理](../../runtimes/app-unified/src/features/agent/agent_catalog_ui.rs#L36)、撤销信任、远端断连、审批中关闭会话 |
+| automation | Activity、启动项、内存提醒、Kudu 触发与历史 | R7，主机忙时推迟，POSIX 仅扫描，取消或中断后核对最终历史 |
+| cleanup | 扫描候选、规则导入、风险确认、回收或迁移回执 | Mole 首次安装有副作用且已有提示，离线验证本地结果仍可见。扫描后目标变化应停止处置 |
+| storage | 容量快照、对比、磁盘维护及文件粉碎 | NTFS 回退与取消分开验收，快照不可当作文件备份，永久操作单独确认 |
+| security | 分引擎扫描、规则维护、威胁候选及处置 | [POSIX YARA](../../runtimes/app-unified/src/features/security/posix_yara_scanner.rs#L406) 缺库、引擎部分失败、文件身份变化时区分未覆盖与无命中 |
+| monitoring | 主窗口采样、菜单栏、浮窗和[性能诊断存储](../../runtimes/app-unified/src/features/monitoring/kudu_performance_diagnostics_runtime.rs#L13) | 切页后持续采样成本、传感器缺失、诊断保存失败与云端断开 |
+| network | [Unix Hosts](../../runtimes/app-unified/src/features/network/hosts.rs#L415) 重算预览、备份、提权写入并回读，Windows 单独实现 | 预览后原文变化、拒绝授权、备份可恢复性 |
+| archives | 多格式预检、受限解码、创建、解压、进度与取消 | [条目及展开上限](../../runtimes/app-unified/src/features/archives/archives.rs#L43)、磁盘不足、重复目标、取消后的暂存清理 |
+| downloads | aria2 子进程、RPC 快照、会话续传和终态通知 | R6，服务掉线、重启和长队列 |
+| screenshots | 屏幕选择、裁剪标注、OCR、复制与固定预览 | R7，权限被拒、多屏缩放变化、语言包缺失 |
+| system | 关于页、Kudu 服务与恢复、驱动、系统精简、计算共享和用户数据迁移 | R1，权限不足、部分成功、重启要求及恢复点状态，分别核对操作回执 |
+
+## 4. 建议处理顺序与验证范围
+
+1. **恢复构建**。先处理 R1，同时核对 R4 的资源清单及 R9 的环境前提，避免编译修复后才发现装包失败。
+2. **约束更新目标**。R2、R3 各做独立回归，先用模拟版本和延迟响应验证，再用隔离设备或测试应用包验收。
+3. **补齐产品反馈**。确认 R5 的开放范围，处理 R6–R8，按 R10 收拢模块状态，并补上业务库到调用端的异常路径测试。优先覆盖设备备份、POSIX 计划和 Agent 授权，这三个独立包内未检出常规 `#[test]` 标记，其他包或上游仍可能有相关测试。
+
+本轮只改文档。x86_64 macOS 上主程序检查因 R1 失败，另选 12 个包检查通过，核心库 451 项测试通过。未运行 GUI、打包、Windows/Linux 目标或 Android 真机操作。详见[验证记录](../loggers/2026-12-20-module-risk-review.md)。

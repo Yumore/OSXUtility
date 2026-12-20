@@ -1,0 +1,31 @@
+# 模块复核验证记录（2026-12-20）
+
+源码基线 `c5b17ddd3`，主机 `x86_64-apple-darwin`，Cargo 1.99.0，rustc 1.99.1。对应[问题与验收清单](../bugfixes/2026-12-20-module-risk-review.md)。
+
+## 静态核对
+
+- `cargo metadata --no-deps --format-version 1 --offline --locked` 成功。按成员目录核对 18 包、766 个受 Git 跟踪的 Rust 文件，统一端 features 下有 15 个一级目录。
+- 从 `enum Page` 提取变体并按 cfg 筛选，对照 macOS 分组导航、其他目标侧栏与中央 match。36 个变体，macOS 20、Linux 20、Windows 35，未见缺少导航引用或渲染分支。此处是源码名称比对，未运行窗口。
+- 对照各成员 Rust 文件的字面量 include 和 path 引用，缺件与下方 12 处编译错误一致。另查 macOS/Linux 打包器内按路径复制的文件，两者依赖的旧图标目录均已删除。
+- 检索 AndroidRecipeRunner、run_read_only_route、apply_single_ui_toggle、start_fixed_activity、navigate_to_page，仅在 integration 的实现文件和导出中命中。未用模拟设备或 ADB 验证执行路径。
+
+## 离线检查与测试
+
+按顺序运行，以下为命令及结果摘要。
+
+```sh
+cargo check --locked --offline -p app-unified -j 4 --message-format short
+cargo test --locked --offline -p app-core --lib -j 4 --quiet
+cargo check --locked --offline -j 4 -p app-platform-posix -p app-integration \
+  -p app-agent -p app-material -p finder-uninstall-extension -p app-license-collector \
+  -p app-macos-packager -p app-linux-packager -p app-macos-iso-packager \
+  -p app-htcondor-installer -p app-fast-ntfs -p build-orchestrator --message-format short
+```
+
+| 检查 | 结果 |
+| --- | --- |
+| app-unified | 退出 101，12 处文件不存在。language.rs 9610–9664 引入 en、it、es、fr、de、pt、ja、ko、zh-Hans、zh-Hant 的 Localizable.strings，about_panel.rs 第 6 行和 application_tray.rs 第 128 行分别引入 128px、32px 图标。修复后仍需重跑以排查后续错误。 |
+| app-core 库测试 | 退出 0，451 通过，0 失败，0 忽略。未执行独立集成测试目标。 |
+| 12 个指定包 | 退出 0。app-integration 报 3 条未使用代码警告，涉及 android_device_session.rs 第 295 行及 android_page_identity.rs 第 51、170 行的恢复辅助函数。调用这些函数的配方运行器受 Windows 编译条件限制。 |
+
+未启动产品、执行系统维护、访问实际更新源、生成发行包或接入 Android 设备。主机检查只覆盖本机目标的条件分支，例如 app-fast-ntfs 在本机未验证 Windows MFT 实现。
