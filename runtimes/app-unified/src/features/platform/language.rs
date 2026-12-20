@@ -9608,61 +9608,61 @@ fn legacy_localizations() -> &'static HashMap<&'static str, HashMap<String, Stri
             (
                 "en",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/en.lproj/Localizable.strings"
+                    "../../../../../assets/locales/en.lproj/Localizable.strings"
                 )),
             ),
             (
                 "it",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/it.lproj/Localizable.strings"
+                    "../../../../../assets/locales/it.lproj/Localizable.strings"
                 )),
             ),
             (
                 "es",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/es.lproj/Localizable.strings"
+                    "../../../../../assets/locales/es.lproj/Localizable.strings"
                 )),
             ),
             (
                 "fr",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/fr.lproj/Localizable.strings"
+                    "../../../../../assets/locales/fr.lproj/Localizable.strings"
                 )),
             ),
             (
                 "de",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/de.lproj/Localizable.strings"
+                    "../../../../../assets/locales/de.lproj/Localizable.strings"
                 )),
             ),
             (
                 "pt",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/pt.lproj/Localizable.strings"
+                    "../../../../../assets/locales/pt.lproj/Localizable.strings"
                 )),
             ),
             (
                 "ja",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/ja.lproj/Localizable.strings"
+                    "../../../../../assets/locales/ja.lproj/Localizable.strings"
                 )),
             ),
             (
                 "ko",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/ko.lproj/Localizable.strings"
+                    "../../../../../assets/locales/ko.lproj/Localizable.strings"
                 )),
             ),
             (
                 "zh-Hans",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/zh-Hans.lproj/Localizable.strings"
+                    "../../../../../assets/locales/zh-Hans.lproj/Localizable.strings"
                 )),
             ),
             (
                 "zh-Hant",
                 parse_strings(include_str!(
-                    "../../../../../OSXUtility/zh-Hant.lproj/Localizable.strings"
+                    "../../../../../assets/locales/zh-Hant.lproj/Localizable.strings"
                 )),
             ),
         ])

@@ -4,6 +4,27 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let require = |relative: &str| {
+        let path = root.join(relative);
+        println!("cargo:rerun-if-changed={}", path.display());
+        assert!(path.is_file(), "Missing desktop resource: {relative}");
+    };
+    for size in [16, 32, 128, 256, 512] {
+        for suffix in ["", "@2x"] {
+            require(&format!(
+                "assets/AppIcon.iconset/icon_{size}x{size}{suffix}.png"
+            ));
+        }
+    }
+    for locale in [
+        "en", "it", "es", "fr", "de", "pt", "ja", "ko", "zh-Hans", "zh-Hant",
+    ] {
+        require(&format!(
+            "assets/locales/{locale}.lproj/Localizable.strings"
+        ));
+    }
+    require("LICENSES/Machunt-LICENSE.txt");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

@@ -3,7 +3,7 @@ use app_material::ThemeMode;
 use eframe::egui;
 
 const APP_ICON: &[u8] =
-    include_bytes!("../../../../../OSXUtility/Assets.xcassets/AppIcon.appiconset/icon_128x128.png");
+    include_bytes!("../../../../../assets/AppIcon.iconset/icon_128x128.png");
 const REPOSITORY_URL: &str = "https://github.com/Yumore/OSXUtility";
 
 pub(super) fn show(ui: &mut egui::Ui, theme: ThemeMode, language: crate::language::Language) {

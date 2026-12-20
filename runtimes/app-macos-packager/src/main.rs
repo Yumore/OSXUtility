@@ -338,7 +338,7 @@ fn assemble_bundle(
     let icon_staging = staging_sibling(bundle, "AppIcon.iconset");
     fs::create_dir(&icon_staging).map_err(|error| format!("创建图标暂存目录失败：{error}"))?;
     copy_icon_pngs(
-        &root.join("OSXUtility/Assets.xcassets/AppIcon.appiconset"),
+        &root.join("assets/AppIcon.iconset"),
         &icon_staging,
     )?;
     run_checked(
@@ -354,11 +354,6 @@ fn assemble_bundle(
 
     copy_directory(&root.join("LICENSES"), &main_resources.join("Licenses"))?;
     copy_active_yara_database(root, &main_resources)?;
-    copy_file_with_mode(
-        &root.join("OSXUtility/Resources/Machunt-LICENSE.txt"),
-        &main_resources.join("Licenses/Machunt-LICENSE.txt"),
-        0o644,
-    )?;
     collect_cargo_licenses(root, &main_resources.join("Licenses/crates"))?;
 
     if main_resources

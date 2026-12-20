@@ -29,3 +29,9 @@ cargo check --locked --offline -j 4 -p app-platform-posix -p app-integration \
 | 12 个指定包 | 退出 0。app-integration 报 3 条未使用代码警告，涉及 android_device_session.rs 第 295 行及 android_page_identity.rs 第 51、170 行的恢复辅助函数。调用这些函数的配方运行器受 Windows 编译条件限制。 |
 
 未启动产品、执行系统维护、访问实际更新源、生成发行包或接入 Android 设备。主机检查只覆盖本机目标的条件分支，例如 app-fast-ntfs 在本机未验证 Windows MFT 实现。
+
+## 修复跟踪（2026-12-20）
+
+以上为修复前基线。以下按问题编号记录增量。
+
+- **R1**　macOS 离线 cargo check 覆盖 app-unified 和两个打包器，退出 0。iconutil 成功从新目录生成 ICNS，未修改原始 PNG。

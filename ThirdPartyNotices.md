@@ -26,7 +26,7 @@ The retired Swift file `OSXUtility/Features/Monitoring/Services/OSXStatsCPUSampl
 
 ## Machunt macOS security scanner
 
-`OSXUtility/Resources/machunt.sh` retains Machunt v2.0.0 from [mobinert/machunt](https://github.com/mobinert/machunt), pinned at commit `ee21b2ac86528d4a9581bd93fd069de33c519e8e`, for standalone `--deep` and report workflows; the macOS app no longer executes or bundles this Bash source. The app-visible security audit is implemented in Rust. Copyright © 2026 Mobin Erteghaie. Machunt is licensed under the MIT License; the full license text is retained at `OSXUtility/Resources/Machunt-LICENSE.txt` and included in app license notices.
+The retired shell implementation used Machunt v2.0.0 from [mobinert/machunt](https://github.com/mobinert/machunt), pinned at commit `ee21b2ac86528d4a9581bd93fd069de33c519e8e`, for standalone `--deep` and report workflows; the macOS app no longer executes or bundles this Bash source. The app-visible security audit is implemented in Rust. Copyright © 2026 Mobin Erteghaie. Machunt is licensed under the MIT License; the full license text is retained at `LICENSES/Machunt-LICENSE.txt` and included in app license notices.
 
 OSXUtility modifications add an app-integration mode that skips Apple Events login-item access and persistent home-directory baseline writes, records background-item inventory and non-Apple kernel/system extensions as structured findings, and checks Hosts mappings outside the GitHub block managed by OSXHosts. The app separately checks that managed block against the fingerprint saved after the last successful OSXHosts update. Runtime reports and temporary scanner files are created in a unique temporary directory and removed after parsing.
 
@@ -46,6 +46,6 @@ Applications calls the separately installed [mas-cli/mas](https://github.com/mas
 
 ## OSXUnzip archive engines
 
-OSXUnzip uses `MacZipCore` from [wzlstudy/MacZip](https://github.com/wzlstudy/MacZip), pinned to revision `f41d40b9dbfa86e4fd2ab25e4418a89ee49abb8f`, for ZIP/TAR.GZ archive creation and common archive extraction. It uses `LiteZipCore` from [gentpan/LiteZip](https://github.com/gentpan/LiteZip), pinned to revision `ea3ad1242a6ab44e1099aca0520b84383dc3c4e8`, for extended extraction formats. Both upstream projects declare MIT licensing. The complete MIT notices are bundled in `OSXUtility/Resources/OSXUnzip-Licenses.md`.
+The retired Swift version of OSXUnzip used `MacZipCore` from [wzlstudy/MacZip](https://github.com/wzlstudy/MacZip), pinned to revision `f41d40b9dbfa86e4fd2ab25e4418a89ee49abb8f`, for ZIP/TAR.GZ archive creation and common archive extraction. It used `LiteZipCore` from [gentpan/LiteZip](https://github.com/gentpan/LiteZip), pinned to revision `ea3ad1242a6ab44e1099aca0520b84383dc3c4e8`, for extended extraction formats. Both upstream projects declare MIT licensing. The complete MIT notices are bundled in `LICENSES/OSXUnzip-Licenses.md`.
 
 The [kadevin/ilab-zip](https://github.com/kadevin/ilab-zip) repository is pinned as an integration reference at `bbb3af4d1dfafc99d8e6ca256396ae6bd157b207`. It is an application project, not a Swift Package library. Its repository is LGPL-2.1 and its 7zz engine carries an unRAR restriction. OSXUtility does not copy its source or executable; extended formats use a compatible 7zz/7z command already installed by the user.

@@ -126,7 +126,7 @@ impl ApplicationTray {
 
 fn application_icon() -> Result<Icon, String> {
     let image = image_capture::load_from_memory(include_bytes!(
-        "../../../../../OSXUtility/Assets.xcassets/AppIcon.appiconset/icon_32x32.png"
+        "../../../../../assets/AppIcon.iconset/icon_32x32.png"
     ))
     .map_err(|error| format!("Could not load the application tray image: {error}"))?
     .into_rgba8();

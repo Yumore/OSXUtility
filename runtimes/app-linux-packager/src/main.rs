@@ -56,7 +56,7 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<(), String> {
             None
         }
     };
-    let icon = project_root.join("OSXUtility/Assets.xcassets/AppIcon.appiconset/icon_256x256.png");
+    let icon = project_root.join("assets/AppIcon.iconset/icon_256x256.png");
     canonical_regular_file(&icon, "Application icon")?;
 
     write_package(
