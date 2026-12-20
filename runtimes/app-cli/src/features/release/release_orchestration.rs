@@ -570,10 +570,19 @@ fn compile_release_binaries(root: &Path) -> Result<(), String> {
     let rustup_home = toolchain_root.join("rustup-home");
     let rustup = cargo_home.join("bin/rustup.exe");
     let cargo_config = root.join("configs/.cargo/config.toml");
-    let mingw_bin = toolchain_root.join("mingw/mingw64/bin");
+    let mingw_bin = std::env::var_os("OSXUTILITY_MINGW_BIN")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| toolchain_root.join("mingw/mingw64/bin"));
+    if !mingw_bin.is_absolute() {
+        return Err("OSXUTILITY_MINGW_BIN must be an absolute path".into());
+    }
     let gcc = mingw_bin.join("gcc.exe");
-    for file in [&rustup, &cargo_config, &gcc] {
+    let windres = mingw_bin.join("windres.exe");
+    for file in [&rustup, &cargo_config] {
         ensure_regular_file(root, file)?;
+    }
+    for file in [&gcc, &windres] {
+        ensure_regular_file(&mingw_bin, file)?;
     }
 
     let mut path_entries = vec![mingw_bin, cargo_home.join("bin")];
@@ -613,6 +622,8 @@ fn compile_release_binaries(root: &Path) -> Result<(), String> {
         .current_dir(root)
         .env("CARGO_HOME", cargo_home)
         .env("RUSTUP_HOME", rustup_home)
+        .env("CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER", gcc)
+        .env("WINDRES", windres)
         .env("PATH", path);
     println!("开始使用项目本地 Rust 工具链构建 GUI 与 CLI（target {TARGET_TRIPLE}）。");
     let status = command

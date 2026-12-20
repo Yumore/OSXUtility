@@ -69,6 +69,7 @@ struct Paths {
     rustup: PathBuf,
     cargo_config: PathBuf,
     mingw_gcc: PathBuf,
+    windres: PathBuf,
 }
 
 fn main() {
@@ -147,19 +148,46 @@ fn resolve_paths() -> Result<Paths, String> {
         "rustup"
     };
 
+    let bin = mingw_directory(&root, env::var_os("OSXUTILITY_MINGW_BIN"))?;
     Ok(Paths {
         cargo_config: root.join("configs/.cargo/config.toml"),
-        mingw_gcc: root.join("runtimes/toolchains/mingw/mingw64/bin/gcc.exe"),
+        mingw_gcc: bin.join("gcc.exe"),
+        windres: bin.join("windres.exe"),
         rustup: cargo_home.join("bin").join(rustup_name),
         root,
     })
+}
+
+fn mingw_directory(root: &Path, configured: Option<OsString>) -> Result<PathBuf, String> {
+    let path = configured
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("runtimes/toolchains/mingw/mingw64/bin"));
+    if !path.is_absolute() {
+        return Err("OSXUTILITY_MINGW_BIN must be an absolute path".into());
+    }
+    Ok(path)
+}
+
+#[test]
+fn resolves_mingw_bin_without_searching_untrusted_relative_paths() {
+    let root = env::temp_dir();
+    assert_eq!(
+        mingw_directory(&root, None).unwrap(),
+        root.join("runtimes/toolchains/mingw/mingw64/bin")
+    );
+    assert_eq!(
+        mingw_directory(&root, Some(root.clone().into_os_string())).unwrap(),
+        root
+    );
+    assert!(mingw_directory(&root, Some("relative".into())).is_err());
 }
 
 fn validate_prerequisites(paths: &Paths) -> Result<(), String> {
     for (path, message) in [
         (&paths.rustup, "项目本地 rustup 不存在"),
         (&paths.cargo_config, "项目 Cargo 配置不存在"),
-        (&paths.mingw_gcc, "项目本地 MinGW-w64 gcc 不存在"),
+        (&paths.mingw_gcc, "MinGW-w64 gcc 不存在"),
+        (&paths.windres, "MinGW-w64 windres 不存在"),
     ] {
         if !path.is_file() {
             return Err(format!("{message}：{}", path.display()));
@@ -472,6 +500,11 @@ fn invoke_action(action: Action, paths: &Paths) -> Result<i32, String> {
         .arg("cargo")
         .arg("--config")
         .arg(&paths.cargo_config)
+        .env(
+            "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER",
+            &paths.mingw_gcc,
+        )
+        .env("WINDRES", &paths.windres)
         .args(&cargo_arguments)
         .status()
         .map_err(|error| format!("无法启动项目本地 rustup：{error}"))?;

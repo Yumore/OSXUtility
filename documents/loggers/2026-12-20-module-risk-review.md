@@ -49,3 +49,5 @@ cargo check --locked --offline -j 4 -p app-platform-posix -p app-integration \
 - **R7**　用 sleep、超量输出、模拟耗时事务和 5,000 轮活动事件验证超时、后台继续、取消、完成及失败。修正 ProcessRunner 测试对 Windows COMSPEC 的依赖。未实测图形帧耗时或 Linux 提权。
 
 - **R8**　用目录占据预期文件路径模拟写入失败，验证 Beta 通道等值保留，解除阻塞后重试并反序列化比对成功。未模拟真实磁盘耗尽或 Windows 注册表导入。
+
+- **R9**　编排器单测覆盖默认、绝对路径覆盖、拒绝相对路径。检查脚本、编排器、CLI 环境传递和 bash -n scripts/build-release.sh。本机没有 Windows 执行环境，未生成 EXE 或发行清单。
