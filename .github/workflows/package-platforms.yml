@@ -1,0 +1,127 @@
+name: Package desktop applications
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-platforms-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Package ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            runner: macos-15-intel
+            artifact: osxutility-macos
+            artifact_path: dist/OSXUtility-macos.zip
+          - platform: linux
+            runner: ubuntu-24.04
+            artifact: osxutility-linux
+            artifact_path: dist/*.tar.gz
+          - platform: windows
+            runner: windows-2022
+            artifact: osxutility-windows
+            artifact_path: releases/AntiDefender-*
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Keep repository line endings stable on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf input
+
+      - uses: actions/checkout@v6
+
+      - name: Install Linux desktop build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            libasound2-dev \
+            libdbus-1-dev \
+            libgtk-3-dev \
+            libudev-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev
+
+      - name: Install Windows GNU linker
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          toolchain: ${{ runner.os == 'Windows' && 'stable-x86_64-pc-windows-gnu' || 'stable' }}
+          cache: true
+
+      - name: Package macOS application
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          OSXUTILITY_LOCAL_PREVIEW: "0"
+        run: |
+          scripts/build-release.sh macos
+          app="$(find dist -maxdepth 1 -type d -name '*.app' -print -quit)"
+          test -n "$app" || { echo 'The macOS packager did not create an app bundle.' >&2; exit 1; }
+          ditto -c -k --sequesterRsrc --keepParent "$app" dist/OSXUtility-macos.zip
+          rm -rf "$app"
+
+      - name: Package Linux application
+        if: runner.os == 'Linux'
+        run: scripts/build-release.sh linux
+
+      - name: Build and package Windows application
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $mingwBin = 'C:\msys64\ucrt64\bin'
+          $env:OSXUTILITY_CARGO_HOME = Join-Path $env:USERPROFILE '.cargo'
+          $env:OSXUTILITY_RUSTUP_HOME = Join-Path $env:USERPROFILE '.rustup'
+          & (Join-Path $PWD 'scripts\BuildRust.ps1') -Action FinalizeRelease -MinGWBinDirectory $mingwBin
+
+      - name: Validate packaged files on macOS and Linux
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(dist/*.zip dist/*.tar.gz)
+          ((${#packages[@]} > 0)) || { echo 'No platform package was created.' >&2; exit 1; }
+          for package in "${packages[@]}"; do
+            test -s "$package" || { echo "Package is empty: $package" >&2; exit 1; }
+            shasum -a 256 "$package"
+          done
+
+      - name: Validate Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem 'releases\AntiDefender-*.zip' -File)
+          if ($packages.Count -ne 1) { throw "Expected one Windows release ZIP, found $($packages.Count)." }
+          $package = $packages[0]
+          if ($package.Length -le 0) { throw 'Windows package is empty.' }
+          $sidecar = Get-Item ($package.FullName + '.sha256')
+          if ($sidecar.Length -le 0) { throw 'Windows release SHA-256 sidecar is missing or empty.' }
+          Get-FileHash -Algorithm SHA256 $package.FullName | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact_path }}
+          if-no-files-found: error
+          compression-level: 0

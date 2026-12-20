@@ -12,8 +12,16 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $toolchainRoot = Join-Path $repoRoot 'runtimes\toolchains'
-$env:CARGO_HOME = Join-Path $toolchainRoot 'cargo-home'
-$env:RUSTUP_HOME = Join-Path $toolchainRoot 'rustup-home'
+$env:CARGO_HOME = if ([string]::IsNullOrWhiteSpace($env:OSXUTILITY_CARGO_HOME)) {
+    Join-Path $toolchainRoot 'cargo-home'
+} else {
+    [IO.Path]::GetFullPath($env:OSXUTILITY_CARGO_HOME)
+}
+$env:RUSTUP_HOME = if ([string]::IsNullOrWhiteSpace($env:OSXUTILITY_RUSTUP_HOME)) {
+    Join-Path $toolchainRoot 'rustup-home'
+} else {
+    [IO.Path]::GetFullPath($env:OSXUTILITY_RUSTUP_HOME)
+}
 $cargoConfig = Join-Path $repoRoot 'configs\.cargo\config.toml'
 $mingwBin = Join-Path $toolchainRoot 'mingw\mingw64\bin'
 if (-not [string]::IsNullOrWhiteSpace($MinGWBinDirectory)) {
