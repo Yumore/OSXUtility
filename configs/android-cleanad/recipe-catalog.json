@@ -2098,6 +2098,7 @@
               "page_titles_unverified",
               "activity_owner_unverified",
               "protection_set_incomplete",
+              "branch_semantics_unmapped",
               "control_row_binding_unverified",
               "protection_snapshot_not_implemented",
               "mutation_semantics_unmapped",

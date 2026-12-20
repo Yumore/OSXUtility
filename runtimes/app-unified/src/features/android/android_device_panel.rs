@@ -1978,6 +1978,18 @@ fn render_device_check(
             crate::language::text(language, "disabled")
         }
     ));
+    if let Some(report) = &summary.recipe_coverage {
+        ui.collapsing(crate::language::text(language, "android_recipe_preview"), |ui| {
+            ui.label(format!("{} · {}", report.recipe_id, report.source_revision));
+            for step in &report.steps {
+                let status = match step.execution_status {
+                    app_core::android_recipe::AndroidRecipeStepExecutionStatus::Unsupported => "android_recipe_unsupported",
+                    app_core::android_recipe::AndroidRecipeStepExecutionStatus::Executable => "android_executable",
+                };
+                ui.label(format!("{}. {} · {}", step.index + 1, step.source_label, crate::language::text(language, status)));
+            }
+        });
+    }
     ui.small(crate::language::text(language, "android_read_only_note"));
 }
 

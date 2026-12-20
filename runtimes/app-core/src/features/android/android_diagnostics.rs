@@ -47,6 +47,7 @@ pub struct AndroidDeviceCheckSummary {
     pub implementation: Option<AndroidStatusRecipeImplementation>,
     pub source_step_count: usize,
     pub mapped_action_count: usize,
+    pub recipe_coverage: Option<crate::android_recipe_runner::AndroidRecipeCoverageReport>,
     pub safe_mode: bool,
     pub unconfirmed_fields: Vec<AndroidStatusUnconfirmedField>,
 }
@@ -60,6 +61,12 @@ impl AndroidDeviceCheckSummary {
             || !valid_optional_text(&self.vendor_os_version, 256)
             || self.source_step_count > 32
             || self.mapped_action_count > 256
+            || self.recipe_coverage.as_ref().is_some_and(|report| {
+                !self.recipe_catalog_available
+                    || report.steps.len() != self.source_step_count
+                    || report.executable_step_count.checked_add(report.unsupported_step_count)
+                        != Some(self.source_step_count)
+            })
             || self.screen_size.is_some_and(|screen| {
                 screen.width == 0
                     || screen.height == 0

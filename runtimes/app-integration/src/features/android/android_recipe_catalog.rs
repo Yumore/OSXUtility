@@ -26,6 +26,11 @@ mod tests {
             .expect("embedded Android recipe catalog should validate");
 
         assert_eq!(catalog.recipes.len(), 38);
+        for recipe in &catalog.recipes {
+            let report = crate::AndroidRecipeRunner::preview_source_semantics(&catalog, &recipe.id).unwrap();
+            assert_eq!(report.steps.len(), recipe.source_steps.len());
+            assert_eq!(report.executable_step_count, 0);
+        }
         assert!(catalog.recipes.iter().all(|recipe| {
             recipe.implementation_status == AndroidRecipeImplementationStatus::DiagnosticOnly
                 && recipe.actions.is_empty()

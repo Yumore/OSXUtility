@@ -41,3 +41,5 @@ cargo check --locked --offline -j 4 -p app-platform-posix -p app-integration \
 - **R3**　switching_channel_detaches_old_request_and_invalidates_status 通过。模拟 Nightly 切至 Stable 后旧响应无法送达。未请求实际更新源或执行替换。
 
 - **R4**　主程序、Finder 和打包工具在 x86_64 macOS 完成离线 dev 构建。补齐 Cargo 缓存后实际采集 Intel 578、ARM 573 项，均含 rpi-cli、lz4_flex 及 objc2-finder-sync，各有 72 项缺少可采集文本。严格模式拒绝发布，预览模式生成 .app，三份 plist 与 codesign --verify --deep --strict 通过，图标及 Machunt 许可已入包。未做公证或 ARM 运行。
+
+- **R5**　内嵌目录测试逐份预览 38 份配方，核对步骤数量且可执行步骤为零。没有向设备写入，未运行 Windows CLI。

@@ -273,7 +273,7 @@ fn run_recipe_coverage(args: &[String]) -> Result<(), (u8, String)> {
         else {
             return Err((2, "本机固定 Android 配方目录中没有该配方 ID。".to_owned()));
         };
-        let report = AndroidRecipeCoverageReport::from_catalog(&catalog, &recipe.id)
+        let report = app_integration::AndroidRecipeRunner::preview_source_semantics(&catalog, &recipe.id)
             .map_err(|_| (1, "生成本机 Android 配方覆盖摘要失败。".to_owned()))?;
         summary.recipe_id = Some(report.recipe_id.clone());
         summary.recipe_count = 1;
@@ -285,7 +285,7 @@ fn run_recipe_coverage(args: &[String]) -> Result<(), (u8, String)> {
     }
 
     for recipe in &catalog.recipes {
-        let report = AndroidRecipeCoverageReport::from_catalog(&catalog, &recipe.id)
+        let report = app_integration::AndroidRecipeRunner::preview_source_semantics(&catalog, &recipe.id)
             .map_err(|_| (1, "生成本机 Android 配方覆盖摘要失败。".to_owned()))?;
         summary.include(&report);
     }

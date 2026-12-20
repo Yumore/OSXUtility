@@ -31,7 +31,6 @@ mod android_platform_tools;
 mod android_quickapps;
 #[path = "features/android/android_recipe_catalog.rs"]
 mod android_recipe_catalog;
-#[cfg(windows)]
 #[path = "features/android/android_recipe_runner.rs"]
 mod android_recipe_runner;
 #[cfg(windows)]
@@ -135,7 +134,6 @@ pub use android_page_identity::AndroidPageIdentityProvider;
 pub use android_platform_tools::{AndroidPlatformToolsInstaller, AndroidPlatformToolsReleaseInfo};
 pub use android_quickapps::AndroidQuickAppServiceProvider;
 pub use android_recipe_catalog::AndroidRecipeCatalogProvider;
-#[cfg(windows)]
 pub use android_recipe_runner::AndroidRecipeRunner;
 #[cfg(windows)]
 pub use android_status::AndroidStatusSnapshotProvider;

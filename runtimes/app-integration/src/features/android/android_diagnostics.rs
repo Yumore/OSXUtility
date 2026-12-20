@@ -245,6 +245,7 @@ impl AndroidDiagnosticsProvider {
         })?;
 
         ensure_not_cancelled(cancellation)?;
+        let mut recipe_coverage = None;
         let (
             recipe_catalog_available,
             recipe_match,
@@ -256,6 +257,11 @@ impl AndroidDiagnosticsProvider {
         ) = match AndroidRecipeCatalogProvider.load() {
             Ok(catalog) => {
                 let selection = select_android_recipe(&device.0, &catalog);
+                if let Some(recipe) = &selection.recipe {
+                    recipe_coverage = Some(crate::AndroidRecipeRunner::preview_source_semantics(
+                        &catalog, &recipe.id,
+                    )?);
+                }
                 let (implementation, step_count, action_count) = selection
                     .recipe
                     .as_ref()
@@ -344,6 +350,7 @@ impl AndroidDiagnosticsProvider {
             implementation,
             source_step_count: step_count,
             mapped_action_count: action_count,
+            recipe_coverage,
             safe_mode,
             unconfirmed_fields,
             stay_on_while_plugged_in: device.7,
