@@ -1260,7 +1260,8 @@ struct UnifiedApp {
     download_last_refresh: Option<std::time::Instant>,
     pending_download_start: Option<Receiver<Result<downloads::Engine, String>>>,
     pending_download_refresh: Option<Receiver<Result<Vec<downloads::Task>, String>>>,
-    pending_download_operation: Option<Receiver<Result<String, String>>>,
+    download_tracker: downloads::DownloadTracker,
+    pending_download_operation: Option<Receiver<Result<downloads::Change, String>>>,
     confirm_download_remove: Option<downloads::Task>,
 }
 
@@ -3013,6 +3014,7 @@ impl UnifiedApp {
             download_last_refresh: None,
             pending_download_start: None,
             pending_download_refresh: None,
+            download_tracker: downloads::DownloadTracker::default(),
             pending_download_operation: None,
             confirm_download_remove: None,
         };

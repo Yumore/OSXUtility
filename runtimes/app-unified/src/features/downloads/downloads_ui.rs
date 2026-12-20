@@ -413,7 +413,7 @@ impl UnifiedApp {
         std::thread::spawn(move || {
             let result = endpoint
                 .add_link(&link, &directory)
-                .map(|gid| format!("Download added: {gid}"));
+                .map(downloads::Change::Link);
             finish_download_activity(&mut activity, language, &result);
             let _ = sender.send(result);
         });
@@ -437,7 +437,7 @@ impl UnifiedApp {
         std::thread::spawn(move || {
             let result = endpoint
                 .add_torrent(&path, &directory)
-                .map(|gid| format!("Torrent added: {gid}"));
+                .map(downloads::Change::Torrent);
             finish_download_activity(&mut activity, language, &result);
             let _ = sender.send(result);
         });
@@ -459,7 +459,7 @@ impl UnifiedApp {
         std::thread::spawn(move || {
             let result = endpoint
                 .task_action(&task, action)
-                .map(|()| format!("Task updated: {}", task.name));
+                .map(|()| downloads::Change::Updated(task.name));
             finish_download_activity(&mut activity, language, &result);
             let _ = sender.send(result);
         });
@@ -497,7 +497,7 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_download_refresh {
             match receiver.try_recv() {
                 Ok(Ok(tasks)) => {
-                    let events = downloads::terminal_transitions(&self.download_tasks, &tasks);
+                    let events = self.download_tracker.observe(&tasks);
                     if self.preferences.download_notifications_enabled {
                         download_notifications::send(&events, self.preferences.language);
                     }
@@ -531,13 +531,20 @@ impl UnifiedApp {
         }
         if let Some(receiver) = &self.pending_download_operation {
             match receiver.try_recv() {
-                Ok(Ok(message)) => {
-                    if message.starts_with("Download added:") {
-                        self.download_link.clear();
-                    }
-                    if message.starts_with("Torrent added:") {
-                        self.download_torrent_path.clear();
-                    }
+                Ok(Ok(change)) => {
+                    let message = match change {
+                        downloads::Change::Link(gid) => {
+                            self.download_link.clear();
+                            self.download_tracker.added(gid.clone());
+                            format!("Download added: {gid}")
+                        }
+                        downloads::Change::Torrent(gid) => {
+                            self.download_torrent_path.clear();
+                            self.download_tracker.added(gid.clone());
+                            format!("Torrent added: {gid}")
+                        }
+                        downloads::Change::Updated(name) => format!("Task updated: {name}"),
+                    };
                     self.download_notice = Some(Ok(message));
                     self.pending_download_operation = None;
                     self.refresh_downloads(false);

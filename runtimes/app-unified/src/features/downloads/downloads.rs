@@ -403,27 +403,14 @@ impl Endpoint {
             "files",
             "bittorrent"
         ]);
-        let mut tasks = Vec::new();
-        for (method, args) in [
-            ("aria2.tellActive", vec![keys.clone()]),
-            (
-                "aria2.tellWaiting",
-                vec![json!(0), json!(100), keys.clone()],
-            ),
-            ("aria2.tellStopped", vec![json!(0), json!(100), keys]),
-        ] {
-            let result = self.call(method, args)?;
-            let items = result.as_array().ok_or("Invalid aria2 task list.")?;
-            for item in items {
-                if let Some(task) = parse_task(item) {
-                    if !tasks.iter().any(|existing: &Task| existing.gid == task.gid) {
-                        tasks.push(task);
-                    }
-                }
-            }
-        }
-        tasks.sort_by_key(|task| (status_order(&task.status), task.name.to_lowercase()));
-        Ok(tasks)
+        read_task_pages(|method, offset, count| {
+            let args = if method == "aria2.tellActive" {
+                vec![keys.clone()]
+            } else {
+                vec![json!(offset), json!(count), keys.clone()]
+            };
+            self.call(method, args)
+        })
     }
 
     pub(super) fn add_link(&self, input: &str, directory: &Path) -> Result<String, String> {
@@ -606,31 +593,86 @@ fn status_order(status: &str) -> u8 {
     }
 }
 
-pub(super) fn terminal_transitions(
-    previous: &[Task],
-    current: &[Task],
-) -> Vec<Result<String, String>> {
-    current
-        .iter()
-        .filter_map(|task| {
-            let old = previous.iter().find(|old| old.gid == task.gid)?;
-            if old.status == task.status {
-                return None;
+fn read_task_pages(
+    mut call: impl FnMut(&str, usize, usize) -> Result<Value, String>,
+) -> Result<Vec<Task>, String> {
+    const PAGE: usize = 100;
+    const LIMIT: usize = 10_000;
+    let mut tasks = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for method in ["aria2.tellActive", "aria2.tellWaiting", "aria2.tellStopped"] {
+        let mut offset = 0;
+        loop {
+            let result = call(method, offset, PAGE)?;
+            let items = result.as_array().ok_or("Invalid aria2 task list.")?;
+            // Bound even a changing queue or a server that ignores offsets.
+            if items.len() + offset > LIMIT {
+                return Err(format!(
+                    "{method} exceeds {LIMIT} entries. Previous snapshot retained."
+                ));
             }
+            for item in items {
+                if let Some(task) = parse_task(item) {
+                    if seen.insert(task.gid.clone()) {
+                        tasks.push(task);
+                    }
+                }
+            }
+            if method == "aria2.tellActive" || items.len() < PAGE {
+                break;
+            }
+            offset += items.len();
+        }
+    }
+    tasks.sort_by_cached_key(|task| (status_order(&task.status), task.name.to_lowercase()));
+    Ok(tasks)
+}
+
+pub(super) enum Change {
+    Link(String),
+    Torrent(String),
+    Updated(String),
+}
+
+#[derive(Default)]
+pub(super) struct DownloadTracker {
+    pending: std::collections::HashMap<String, u8>,
+}
+
+impl DownloadTracker {
+    pub(super) fn added(&mut self, gid: String) {
+        self.pending.insert(gid, 0);
+    }
+
+    pub(super) fn observe(&mut self, current: &[Task]) -> Vec<Result<String, String>> {
+        // Tolerate a task moving between queues while paging, then forget vanished GIDs.
+        self.pending.retain(|_, missed| {
+            *missed += 1;
+            *missed <= 3
+        });
+        let mut events = Vec::new();
+        for task in current {
             match task.status.as_str() {
-                "complete" => Some(Ok(format!("Download completed: {}", task.name))),
-                "error" => Some(Err(format!(
-                    "Download failed: {}{}",
-                    task.name,
-                    task.error
+                "active" | "waiting" | "paused" => self.added(task.gid.clone()),
+                "complete" if self.pending.remove(&task.gid).is_some() => {
+                    events.push(Ok(format!("Download completed: {}", task.name)));
+                }
+                "error" if self.pending.remove(&task.gid).is_some() => {
+                    let detail = task
+                        .error
                         .as_ref()
-                        .map(|error| format!(": {error}"))
-                        .unwrap_or_default()
-                ))),
-                _ => None,
+                        .map(|e| format!(": {e}"))
+                        .unwrap_or_default();
+                    events.push(Err(format!("Download failed: {}{detail}", task.name)));
+                }
+                "removed" => {
+                    self.pending.remove(&task.gid);
+                }
+                _ => {}
             }
-        })
-        .collect()
+        }
+        events
+    }
 }
 
 fn validate_uri(input: &str) -> Result<String, String> {
@@ -703,11 +745,43 @@ mod tests {
             upload_speed: 0,
             error: None,
         };
-        let previous = vec![task.clone()];
+        let mut tracker = DownloadTracker::default();
+        assert!(tracker.observe(&[task.clone()]).is_empty());
         task.status = "complete".into();
-        assert_eq!(terminal_transitions(&previous, &[task.clone()]).len(), 1);
-        assert!(terminal_transitions(&[task.clone()], &[task]).is_empty());
+        assert_eq!(tracker.observe(&[task.clone()]).len(), 1);
+        assert!(tracker.observe(&[task]).is_empty());
         fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn reads_both_long_queues_and_deduplicates_moving_tasks() {
+        let tasks = read_task_pages(|method, offset, count| {
+            if method == "aria2.tellActive" {
+                return Ok(json!([{"gid":"aria2.tellWaiting0","status":"active","files":[]}]));
+            }
+            Ok(Value::Array(
+                (offset..(offset + count).min(101))
+                    .map(|n| json!({"gid":format!("{method}{n}"),"files":[],"status":"waiting"}))
+                    .collect(),
+            ))
+        })
+        .unwrap();
+        assert_eq!(tasks.len(), 202);
+        assert!(tasks.iter().any(|task| task.gid == "aria2.tellStopped100"));
+    }
+
+    #[test]
+    fn fast_terminal_downloads_notify_once_without_replaying_history() {
+        let mut tracker = DownloadTracker::default();
+        let tasks = ["complete", "error"]
+            .map(|status| parse_task(&json!({"gid":status, "status":status, "files":[]})).unwrap());
+        assert!(tracker.observe(&tasks).is_empty());
+        tracker.added("complete".into());
+        tracker.added("error".into());
+        let events = tracker.observe(&tasks);
+        assert_eq!(events.len(), 2);
+        assert!(events[0].is_ok() && events[1].is_err());
+        assert!(tracker.observe(&tasks).is_empty());
     }
 
     #[test]
