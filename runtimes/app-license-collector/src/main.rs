@@ -33,13 +33,23 @@ fn main() {
 fn run() -> Result<(), String> {
     let mut arguments = env::args_os().skip(1);
     let root = arguments.next().map(PathBuf::from).ok_or_else(|| {
-        "usage: collect-unified-cargo-licenses <repo-root> <output-dir>".to_owned()
+        "usage: collect-unified-cargo-licenses <repo-root> <output-dir> [darwin-target]".to_owned()
     })?;
     let output = arguments.next().map(PathBuf::from).ok_or_else(|| {
-        "usage: collect-unified-cargo-licenses <repo-root> <output-dir>".to_owned()
+        "usage: collect-unified-cargo-licenses <repo-root> <output-dir> [darwin-target]".to_owned()
     })?;
+    let target = arguments
+        .next()
+        .unwrap_or_else(|| format!("{}-apple-darwin", env::consts::ARCH).into());
+    let target = target.to_str().ok_or("Invalid Darwin target")?;
+    if !matches!(target, "x86_64-apple-darwin" | "aarch64-apple-darwin") {
+        return Err(format!("Unsupported Darwin target: {target}"));
+    }
     if arguments.next().is_some() {
-        return Err("usage: collect-unified-cargo-licenses <repo-root> <output-dir>".to_owned());
+        return Err(
+            "usage: collect-unified-cargo-licenses <repo-root> <output-dir> [darwin-target]"
+                .to_owned(),
+        );
     }
 
     let root = fs::canonicalize(&root)
@@ -61,7 +71,7 @@ fn run() -> Result<(), String> {
             "--format-version",
             "1",
             "--filter-platform",
-            "x86_64-apple-darwin",
+            target,
         ],
     )?;
     let metadata: Value = serde_json::from_str(&metadata_output)
@@ -79,8 +89,10 @@ fn run() -> Result<(), String> {
             "--offline",
             "-p",
             "app-unified",
+            "-p",
+            "finder-uninstall-extension",
             "--target",
-            "x86_64-apple-darwin",
+            target,
             "--edges",
             "normal,build",
             "--prefix",
@@ -89,14 +101,31 @@ fn run() -> Result<(), String> {
             "{p}",
         ],
     )?;
-    let active_packages = parse_active_packages(&tree_output);
+    let mut active_packages = parse_active_packages(&tree_output);
+    let members = metadata["workspace_members"]
+        .as_array()
+        .ok_or("missing workspace members")?;
 
     fs::create_dir_all(&output)
         .map_err(|error| format!("could not create {}: {error}", output.display()))?;
     let mut packages: Vec<&Value> = packages
         .iter()
-        .filter(|package| is_active_registry_package(package, &active_packages))
+        .filter(|package| {
+            let Some(name) = field_text(package, "name") else {
+                return false;
+            };
+            let Some(version) = field_text(package, "version") else {
+                return false;
+            };
+            active_packages.remove(&(name.to_owned(), version.to_owned()))
+                && !members.contains(&package["id"])
+        })
         .collect();
+    if !active_packages.is_empty() || packages.is_empty() {
+        return Err(format!(
+            "Dependency inventory mismatch for {target}: {active_packages:?}"
+        ));
+    }
     packages.sort_by(|left, right| {
         field_text(left, "name")
             .cmp(&field_text(right, "name"))
@@ -160,20 +189,6 @@ fn parse_active_packages(tree: &str) -> HashSet<(String, String)> {
         .collect()
 }
 
-fn is_active_registry_package(
-    package: &Value,
-    active_packages: &HashSet<(String, String)>,
-) -> bool {
-    let Some(name) = field_text(package, "name") else {
-        return false;
-    };
-    let Some(version) = field_text(package, "version") else {
-        return false;
-    };
-    field_text(package, "source").is_some_and(|source| source.starts_with("registry+"))
-        && active_packages.contains(&(name.to_owned(), version.to_owned()))
-}
-
 fn collect_package_licenses(
     root: &Path,
     output: &Path,
@@ -199,7 +214,18 @@ fn collect_package_licenses(
         }
     }
 
-    let fallback = fallback_license(root, &name, &version, license_paths.is_empty())?;
+    let pi_rust = field_text(package, "source").is_some_and(|source| {
+        source.starts_with("git+https://github.com/bigfish1913/pi-rust?")
+            && source.ends_with("#77d6bc3a551bcc14506c7904e4f447ca357d797f")
+    }) || (source == root.join("vendor/pi-rust/rpi-cli") && version == "0.33.0");
+    let fallback = if pi_rust && license_paths.is_empty() {
+        Some((
+            root.join("LICENSES/third-party/pi-rust-MIT.txt"),
+            "LICENSE-MIT@pi-rust-0.33.0",
+        ))
+    } else {
+        fallback_license(root, &name, &version, license_paths.is_empty())?
+    };
     let has_crate_license = !license_paths.is_empty() || fallback.is_some();
     if name == "epaint_default_fonts" {
         license_paths.extend(font_license_files(&source.join("fonts"))?);

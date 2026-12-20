@@ -337,10 +337,7 @@ fn assemble_bundle(
 
     let icon_staging = staging_sibling(bundle, "AppIcon.iconset");
     fs::create_dir(&icon_staging).map_err(|error| format!("创建图标暂存目录失败：{error}"))?;
-    copy_icon_pngs(
-        &root.join("assets/AppIcon.iconset"),
-        &icon_staging,
-    )?;
+    copy_icon_pngs(&root.join("assets/AppIcon.iconset"), &icon_staging)?;
     run_checked(
         "iconutil",
         &[
@@ -354,13 +351,22 @@ fn assemble_bundle(
 
     copy_directory(&root.join("LICENSES"), &main_resources.join("Licenses"))?;
     copy_active_yara_database(root, &main_resources)?;
-    collect_cargo_licenses(root, &main_resources.join("Licenses/crates"))?;
-
-    if main_resources
-        .join("Licenses/crates/missing-license-files.txt")
-        .is_file()
-    {
-        eprintln!("LOCAL PREVIEW ONLY: dependency license files are incomplete; do not redistribute this bundle.");
+    // The Finder binary may itself be universal even in a single-architecture app.
+    for arch in read_architectures(&extension_executable)? {
+        let target = darwin_target(&arch)?;
+        let output = main_resources.join("Licenses/crates").join(target);
+        collect_cargo_licenses(root, &output, target)?;
+        if output.join("missing-license-files.txt").is_file() {
+            if env::var("OSXUTILITY_LOCAL_PREVIEW").as_deref() != Ok("1") {
+                return Err(format!("Missing dependency licenses for {target}. Set OSXUTILITY_LOCAL_PREVIEW=1 only for a local preview."));
+            }
+            fs::write(
+                main_resources.join("LOCAL-PREVIEW-ONLY.txt"),
+                "Missing dependency licenses. Do not redistribute. See Licenses/crates/.",
+            )
+            .map_err(|error| error.to_string())?;
+            eprintln!("LOCAL PREVIEW ONLY: incomplete dependency licenses for {target}");
+        }
     }
 
     for info in [
@@ -604,7 +610,22 @@ fn copy_directory(source: &Path, destination: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn collect_cargo_licenses(root: &Path, output: &Path) -> Result<(), String> {
+fn darwin_target(arch: &str) -> Result<&'static str, String> {
+    match arch {
+        "x86_64" => Ok("x86_64-apple-darwin"),
+        "arm64" => Ok("aarch64-apple-darwin"),
+        _ => Err(format!("Unsupported Mach-O architecture: {arch}")),
+    }
+}
+
+#[test]
+fn license_targets_follow_macho_slices() {
+    assert_eq!(darwin_target("arm64").unwrap(), "aarch64-apple-darwin");
+    assert_eq!(darwin_target("x86_64").unwrap(), "x86_64-apple-darwin");
+    assert!(darwin_target("unknown").is_err());
+}
+
+fn collect_cargo_licenses(root: &Path, output: &Path, target: &str) -> Result<(), String> {
     run_checked(
         "cargo",
         &[
@@ -620,6 +641,7 @@ fn collect_cargo_licenses(root: &Path, output: &Path) -> Result<(), String> {
             "--".into(),
             root.as_os_str().to_owned(),
             output.as_os_str().to_owned(),
+            target.into(),
         ],
     )
 }

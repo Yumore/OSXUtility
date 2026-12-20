@@ -127,7 +127,7 @@ case "$platform" in
         app_bundle="${dist_dir}/OSXUtility-Unified-Local-${mac_arch}-${build_stamp}-$$.app"
         run_cargo build --locked --release --jobs "$jobs" \
             -p app-unified -p finder-uninstall-extension
-        run_cargo run --locked --release --jobs "$jobs" \
+        OSXUTILITY_LOCAL_PREVIEW="${OSXUTILITY_LOCAL_PREVIEW:-1}" run_cargo run --locked --release --jobs "$jobs" \
             -p app-macos-packager --bin package-unified-macos -- \
             "${repo_root}/target/release/osxutility-unified" \
             "$app_bundle" \
