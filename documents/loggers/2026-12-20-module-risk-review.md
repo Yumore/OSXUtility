@@ -45,3 +45,5 @@ cargo check --locked --offline -j 4 -p app-platform-posix -p app-integration \
 - **R5**　内嵌目录测试逐份预览 38 份配方，核对步骤数量且可执行步骤为零。没有向设备写入，未运行 Windows CLI。
 
 - **R6**　两队列各 101 条并模拟跨页重复，去重后 202 个任务。新增即完成和失败各提示一次，首次历史和重复快照不重播。下载模块测试通过。
+
+- **R7**　用 sleep、超量输出、模拟耗时事务和 5,000 轮活动事件验证超时、后台继续、取消、完成及失败。修正 ProcessRunner 测试对 Windows COMSPEC 的依赖。未实测图形帧耗时或 Linux 提权。

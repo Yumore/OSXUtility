@@ -4,7 +4,7 @@ use app_core::cancellation::CancellationToken;
 use app_core::event::TaskEvent;
 use app_core::operation_id::OperationId;
 use std::collections::HashMap;
-use std::sync::{mpsc::Sender, Arc, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -18,6 +18,61 @@ pub(crate) enum ActivityCenterEvent {
     },
 }
 
+// Producers never wait for queue space. Lifecycle events stay ordered under log pressure.
+#[derive(Clone, Default)]
+pub(super) struct ActivityQueue {
+    events: Arc<Mutex<std::collections::VecDeque<ActivityCenterEvent>>>,
+    suppressed: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl ActivityQueue {
+    pub(super) fn send(&self, event: ActivityCenterEvent) {
+        let mut queue = self
+            .events
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let ActivityCenterEvent::Task(id, TaskEvent::Progress(_)) = &event {
+            if let Some(ActivityCenterEvent::Task(last, TaskEvent::Progress(_))) = queue.back() {
+                if id == last {
+                    queue.pop_back();
+                }
+            }
+        }
+        if queue.len() >= 1024
+            && matches!(
+                &event,
+                ActivityCenterEvent::SessionDiagnostic { .. }
+                    | ActivityCenterEvent::Task(_, TaskEvent::Log { .. } | TaskEvent::Progress(_))
+            )
+        {
+            self.suppressed
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
+        queue.push_back(event);
+    }
+
+    pub(super) fn take_suppressed(&self) -> usize {
+        self.suppressed
+            .swap(0, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub(super) fn has_pending(&self) -> bool {
+        !self
+            .events
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .is_empty()
+    }
+
+    pub(super) fn pop(&self) -> Option<ActivityCenterEvent> {
+        self.events
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .pop_front()
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum SessionDiagnosticLevel {
     Info,
@@ -27,7 +82,7 @@ pub(crate) enum SessionDiagnosticLevel {
 
 #[derive(Clone)]
 pub(crate) struct ActivityTaskHandle {
-    sender: Sender<ActivityCenterEvent>,
+    sender: ActivityQueue,
     cancellations: Arc<Mutex<HashMap<OperationId, CancellationToken>>>,
     sampled_diagnostic_counts: Arc<Mutex<HashMap<String, usize>>>,
     shutdown_workers: Arc<Mutex<Vec<JoinHandle<()>>>>,
@@ -35,7 +90,7 @@ pub(crate) struct ActivityTaskHandle {
 
 impl ActivityTaskHandle {
     pub(super) fn new(
-        sender: Sender<ActivityCenterEvent>,
+        sender: ActivityQueue,
         cancellations: Arc<Mutex<HashMap<OperationId, CancellationToken>>>,
     ) -> Self {
         Self {
@@ -86,7 +141,7 @@ impl ActivityTaskHandle {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis();
-        let _ = self.sender.send(ActivityCenterEvent::Task(
+        self.sender.send(ActivityCenterEvent::Task(
             metadata.id.clone(),
             TaskEvent::Started {
                 metadata: metadata.clone(),
@@ -108,7 +163,7 @@ impl ActivityTaskHandle {
     ) {
         let context = bounded_diagnostic_text(context.into(), 256);
         let message = bounded_diagnostic_text(message.into(), 3_584);
-        let _ = self.sender.send(ActivityCenterEvent::SessionDiagnostic {
+        self.sender.send(ActivityCenterEvent::SessionDiagnostic {
             captured_at_unix_millis: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()

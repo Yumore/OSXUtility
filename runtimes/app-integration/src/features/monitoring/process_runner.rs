@@ -291,20 +291,30 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    #[test]
-    fn captures_output_from_explicit_executable() {
-        let shell = std::env::var_os("COMSPEC").expect("Windows command interpreter path");
-        let spec = CommandSpec {
-            executable: PathBuf::from(shell),
-            arguments: vec![
+    fn echo_command(text: &str) -> CommandSpec {
+        #[cfg(windows)]
+        let (executable, arguments) = (
+            PathBuf::from(std::env::var_os("COMSPEC").expect("Windows command interpreter path")),
+            vec![
                 OsString::from("/d"),
                 OsString::from("/c"),
-                OsString::from("echo runner-test"),
+                OsString::from(format!("echo {text}")),
             ],
+        );
+        #[cfg(not(windows))]
+        let (executable, arguments) = (PathBuf::from("/bin/echo"), vec![OsString::from(text)]);
+        CommandSpec {
+            executable,
+            arguments,
             working_directory: None,
             timeout: Duration::from_secs(5),
             expected_sha256: None,
-        };
+        }
+    }
+
+    #[test]
+    fn captures_output_from_explicit_executable() {
+        let spec = echo_command("runner-test");
         let result = ProcessRunner
             .run(&spec, &CancellationToken::default())
             .expect("process starts");
@@ -314,18 +324,7 @@ mod tests {
 
     #[test]
     fn bounded_output_keeps_draining_and_marks_truncation() {
-        let shell = std::env::var_os("COMSPEC").expect("Windows command interpreter path");
-        let spec = CommandSpec {
-            executable: PathBuf::from(shell),
-            arguments: vec![
-                OsString::from("/d"),
-                OsString::from("/c"),
-                OsString::from("echo 123456789"),
-            ],
-            working_directory: None,
-            timeout: Duration::from_secs(5),
-            expected_sha256: None,
-        };
+        let spec = echo_command("123456789");
         let result = ProcessRunner
             .run_with_output_limits(&spec, &CancellationToken::default(), 4, 4)
             .expect("bounded process starts");

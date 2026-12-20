@@ -1,10 +1,10 @@
+use crate::activity_task_handle::ActivityQueue;
 use crate::activity_task_handle::{ActivityCenterEvent, ActivityTaskHandle};
 use crate::activity_task_snapshot::ActivityTaskSnapshot;
 use app_core::event::TaskEvent;
 use app_core::operation_id::OperationId;
 use app_core::status::OperationStatus;
 use std::collections::{HashMap, VecDeque};
-use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,7 +16,7 @@ const MAX_SESSION_LOG_BYTES: usize = 200_000;
 const MAX_SESSION_LOG_LINE_CHARS: usize = 4_096;
 
 pub(crate) struct ActivityTaskCenter {
-    receiver: Receiver<ActivityCenterEvent>,
+    receiver: ActivityQueue,
     activity_task_handle: ActivityTaskHandle,
     tasks: HashMap<OperationId, ActivityTaskSnapshot>,
     order: VecDeque<OperationId>,
@@ -26,9 +26,9 @@ pub(crate) struct ActivityTaskCenter {
 
 impl ActivityTaskCenter {
     pub(crate) fn new() -> (Self, ActivityTaskHandle) {
-        let (sender, receiver) = mpsc::channel();
+        let receiver = ActivityQueue::default();
         let cancellations = Arc::new(Mutex::new(HashMap::new()));
-        let activity_task_handle = ActivityTaskHandle::new(sender, cancellations);
+        let activity_task_handle = ActivityTaskHandle::new(receiver.clone(), cancellations);
         (
             Self {
                 receiver,
@@ -42,8 +42,15 @@ impl ActivityTaskCenter {
         )
     }
 
-    pub(crate) fn poll(&mut self) {
-        while let Ok(event) = self.receiver.try_recv() {
+    pub(crate) fn poll(&mut self, context: &eframe::egui::Context) {
+        let started = std::time::Instant::now();
+        for _ in 0..128 {
+            if started.elapsed() >= std::time::Duration::from_millis(3) {
+                break;
+            }
+            let Some(event) = self.receiver.pop() else {
+                break;
+            };
             let (operation_id, event) = match event {
                 ActivityCenterEvent::SessionDiagnostic {
                     captured_at_unix_millis,
@@ -191,6 +198,15 @@ impl ActivityTaskCenter {
             }
         }
         self.prune_finished_tasks();
+        let suppressed = self.receiver.take_suppressed();
+        if suppressed > 0 {
+            self.append_session_log_line(format!(
+                "Skipped {suppressed} progress or log events while busy."
+            ));
+        }
+        if self.receiver.has_pending() {
+            context.request_repaint();
+        }
     }
 
     pub(crate) fn snapshots(&self) -> Vec<ActivityTaskSnapshot> {
@@ -292,4 +308,35 @@ fn unix_millis() -> u128 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activity_burst_preserves_completion_failure_and_cancellation() {
+        let (mut center, handle) = ActivityTaskCenter::new();
+        let context = eframe::egui::Context::default();
+        let cancel = app_core::cancellation::CancellationToken::default();
+        let mut reporter = handle.begin_cancellable("scan", "test", cancel.clone());
+        center.poll(&context);
+        let id = center.snapshots()[0].metadata.id.clone();
+        for n in 0..5000 {
+            reporter.progress("scan", Some(n), Some(5000), "busy");
+            reporter.log("line");
+        }
+        assert!(handle.cancel(&id));
+        assert!(cancel.is_cancelled());
+        reporter.finish(OperationStatus::Success, "done");
+        drop(handle.begin("aborted", "test"));
+        center.poll(&context);
+        assert!(center.has_running_tasks());
+        for _ in 0..100 {
+            center.poll(&context);
+        }
+        assert_eq!(center.snapshots().len(), 2);
+        assert_eq!(center.snapshots()[0].status, Some(OperationStatus::Failure));
+        assert_eq!(center.snapshots()[1].status, Some(OperationStatus::Success));
+    }
 }

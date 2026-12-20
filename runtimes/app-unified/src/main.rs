@@ -6034,7 +6034,7 @@ impl UnifiedApp {
 
     fn poll_tasks(&mut self, context: &egui::Context) {
         self.poll_brew_output();
-        self.activity_task_center.poll();
+        self.activity_task_center.poll(context);
         #[cfg(target_os = "macos")]
         self.poll_repo_store_tasks(context);
         if self.activity_task_center.has_running_tasks() {

@@ -1,6 +1,35 @@
 use crate::{screenshots, screenshots_annotations::Annotation};
 use image_capture::{codecs::png::PngEncoder, ImageEncoder};
-use std::process::Command;
+use std::time::Duration;
+
+fn run_ocr(
+    executable: &std::path::Path,
+    arguments: &[&std::ffi::OsStr],
+    timeout: Duration,
+) -> Result<app_integration::ProcessResult, String> {
+    let spec = app_integration::CommandSpec {
+        executable: executable.to_owned(),
+        arguments: arguments.iter().map(|value| value.to_os_string()).collect(),
+        working_directory: None,
+        timeout,
+        expected_sha256: None,
+    };
+    let output = app_integration::ProcessRunner
+        .run_with_output_limits_redacted(
+            &spec,
+            &app_core::cancellation::CancellationToken::default(),
+            1024 * 1024,
+            16 * 1024,
+        )
+        .map_err(|error| error.to_string())?;
+    if output.timed_out {
+        return Err("Tesseract timed out.".into());
+    }
+    if output.stdout_truncated {
+        return Err("Tesseract output exceeded 1 MiB.".into());
+    }
+    Ok(output)
+}
 
 pub fn recognize(
     frame: &screenshots::CaptureFrame,
@@ -28,28 +57,39 @@ pub fn recognize(
         .map_err(|error| format!("Could not flush the OCR image: {error}"))?;
 
     let language = available_languages(&executable)?;
-    let output = Command::new(&executable)
-        .arg(image_file.path())
-        .arg("-")
-        .arg("-l")
-        .arg(language.as_str())
-        .output()
-        .map_err(|error| format!("Could not start Tesseract OCR: {error}"))?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        let detail = detail.trim().chars().take(400).collect::<String>();
+    let output = run_ocr(
+        &executable,
+        &[
+            image_file.path().as_os_str(),
+            "-".as_ref(),
+            "-l".as_ref(),
+            language.as_ref(),
+        ],
+        Duration::from_secs(60),
+    )?;
+    if !output.succeeded() {
+        let detail = output.stderr.trim().chars().take(400).collect::<String>();
         return Err(if detail.is_empty() {
-            format!("Tesseract OCR exited with {}.", output.status)
+            format!("Tesseract OCR exited with {:?}.", output.exit_code)
         } else {
             format!("Tesseract OCR failed: {detail}")
         });
     }
-    let recognized = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let recognized = output.stdout.trim();
     Ok(recognized.chars().take(200_000).collect())
 }
 
 fn locate_tesseract() -> Result<std::path::PathBuf, String> {
-    let mut candidates = vec![std::path::PathBuf::from("tesseract")];
+    let mut candidates: Vec<_> = crate::platform::find_executable(
+        if cfg!(windows) {
+            "tesseract.exe"
+        } else {
+            "tesseract"
+        },
+        &[],
+    )
+    .into_iter()
+    .collect();
     #[cfg(target_os = "macos")]
     candidates.extend([
         "/opt/homebrew/bin/tesseract".into(),
@@ -74,24 +114,31 @@ fn locate_tesseract() -> Result<std::path::PathBuf, String> {
         }
     }
     candidates.dedup();
-    for candidate in candidates {
-        let output = Command::new(&candidate).arg("--version").output();
-        if output.is_ok_and(|output| output.status.success()) {
-            return Ok(candidate);
+    let mut probe_error = None;
+    for candidate in candidates.into_iter().filter(|path| path.is_file()) {
+        let output = run_ocr(&candidate, &["--version".as_ref()], Duration::from_secs(3));
+        match output {
+            Ok(output) if output.succeeded() => return Ok(candidate),
+            Ok(_) => {}
+            Err(error) => probe_error = Some(error),
         }
+    }
+    if let Some(error) = probe_error {
+        return Err(format!("Tesseract version check failed: {error}"));
     }
     Err("Tesseract OCR is not installed. Install Tesseract and at least one language pack; English and Simplified Chinese are recommended.".to_owned())
 }
 
 fn available_languages(executable: &std::path::Path) -> Result<String, String> {
-    let output = Command::new(executable)
-        .arg("--list-langs")
-        .output()
-        .map_err(|error| format!("Could not list Tesseract languages: {error}"))?;
-    if !output.status.success() {
+    let output = run_ocr(
+        executable,
+        &["--list-langs".as_ref()],
+        Duration::from_secs(5),
+    )?;
+    if !output.succeeded() {
         return Err("Tesseract could not list its installed language data.".to_owned());
     }
-    let listed = String::from_utf8_lossy(&output.stdout);
+    let listed = output.stdout;
     let languages: Vec<&str> = listed
         .lines()
         .map(str::trim)
@@ -115,4 +162,23 @@ fn available_languages(executable: &std::path::Path) -> Result<String, String> {
         (false, false) => languages[0],
     };
     Ok(language.to_owned())
+}
+
+#[cfg(unix)]
+#[test]
+fn ocr_times_out_and_limits_captured_output() {
+    let error = run_ocr(
+        std::path::Path::new("/bin/sleep"),
+        &["5".as_ref()],
+        Duration::from_millis(80),
+    )
+    .unwrap_err();
+    assert!(error.contains("timed out"));
+    let error = run_ocr(
+        std::path::Path::new("/usr/bin/head"),
+        &["-c".as_ref(), "1048577".as_ref(), "/dev/zero".as_ref()],
+        Duration::from_secs(3),
+    )
+    .unwrap_err();
+    assert!(error.contains("1 MiB"));
 }

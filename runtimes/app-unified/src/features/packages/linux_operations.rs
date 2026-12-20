@@ -199,6 +199,49 @@ struct CommandOutput {
 }
 
 fn run_bounded(pkexec: &Path, tool: &Path, arguments: &[String]) -> Result<CommandOutput, String> {
+    // A package transaction may still own the system package database. Never kill it on timeout.
+    static ACTIVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let helper = pkexec.to_owned();
+    let tool = tool.to_owned();
+    let args = arguments.to_vec();
+    wait_for_package_result(std::time::Duration::from_secs(30 * 60), move || {
+        let _guard = ACTIVE.try_lock().map_err(|_| {
+            "A package transaction is still running. Check its status before retrying."
+        })?;
+        run_transaction(&helper, &tool, &args)
+    })
+}
+
+fn wait_for_package_result(
+    timeout: std::time::Duration,
+    run: impl FnOnce() -> Result<CommandOutput, String> + Send + 'static,
+) -> Result<CommandOutput, String> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(run());
+    });
+    receiver.recv_timeout(timeout).map_err(|_| "Package operation status unknown. Check the running process and refresh inventory before retrying.")?
+}
+
+#[test]
+fn package_timeout_does_not_interrupt_transaction() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let result = wait_for_package_result(std::time::Duration::from_millis(5), move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        sender.send(()).unwrap();
+        Err("stub".into())
+    });
+    assert!(result.err().unwrap().contains("status unknown"));
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+}
+
+fn run_transaction(
+    pkexec: &Path,
+    tool: &Path,
+    arguments: &[String],
+) -> Result<CommandOutput, String> {
     let mut child = Command::new(pkexec)
         .arg(tool)
         .args(arguments)

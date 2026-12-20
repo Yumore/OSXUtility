@@ -1,4 +1,5 @@
 use crate::activity_task_handle::ActivityCenterEvent;
+use crate::activity_task_handle::ActivityQueue;
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
 use app_core::event::{ProgressUpdate, TaskEvent};
@@ -6,7 +7,7 @@ use app_core::operation_id::OperationId;
 use app_core::result::OperationResult;
 use app_core::status::{OperationStatus, Severity};
 use std::collections::HashMap;
-use std::sync::{mpsc::Sender, Arc, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use app_core::background_task::TaskMetadata;
@@ -41,7 +42,7 @@ pub(crate) fn bounded_activity_detail(value: &str) -> String {
 
 pub(crate) struct ActivityTaskReporter {
     metadata: TaskMetadata,
-    sender: Sender<ActivityCenterEvent>,
+    sender: ActivityQueue,
     cancellations: Arc<Mutex<HashMap<OperationId, CancellationToken>>>,
     terminal_sent: bool,
     last_progress_key: Option<(String, Option<u64>)>,
@@ -51,7 +52,7 @@ pub(crate) struct ActivityTaskReporter {
 impl ActivityTaskReporter {
     pub(super) fn new(
         metadata: TaskMetadata,
-        sender: Sender<ActivityCenterEvent>,
+        sender: ActivityQueue,
         cancellations: Arc<Mutex<HashMap<OperationId, CancellationToken>>>,
     ) -> Self {
         Self {
@@ -72,7 +73,7 @@ impl ActivityTaskReporter {
         message: impl Into<String>,
     ) {
         let stage = stage.into();
-        let message = message.into();
+        let message: String = message.into().chars().take(4096).collect();
         let percentage = total.filter(|total| *total > 0).map(|total| {
             (((completed.unwrap_or_default() as u128 * 100) / total as u128).min(100)) as u64
         });
@@ -85,7 +86,7 @@ impl ActivityTaskReporter {
         }
         self.last_progress_key = Some(key);
         self.last_progress_at = now;
-        let _ = self.sender.send(ActivityCenterEvent::Task(
+        self.sender.send(ActivityCenterEvent::Task(
             self.metadata.id.clone(),
             TaskEvent::Progress(ProgressUpdate {
                 operation_id: self.metadata.id.clone(),
@@ -98,8 +99,8 @@ impl ActivityTaskReporter {
     }
 
     pub(crate) fn log(&self, message: impl Into<String>) {
-        let message = message.into();
-        let _ = self.sender.send(ActivityCenterEvent::Task(
+        let message: String = message.into().chars().take(4096).collect();
+        self.sender.send(ActivityCenterEvent::Task(
             self.metadata.id.clone(),
             TaskEvent::Log {
                 operation_id: self.metadata.id.clone(),
@@ -118,7 +119,7 @@ impl ActivityTaskReporter {
             return;
         }
         self.terminal_sent = true;
-        let _ = self.sender.send(ActivityCenterEvent::Task(
+        self.sender.send(ActivityCenterEvent::Task(
             self.metadata.id.clone(),
             TaskEvent::Completed(OperationResult {
                 operation_id: self.metadata.id.clone(),
@@ -148,7 +149,7 @@ impl Drop for ActivityTaskReporter {
                 native_code: None,
                 process_exit_code: None,
             };
-            let _ = self.sender.send(ActivityCenterEvent::Task(
+            self.sender.send(ActivityCenterEvent::Task(
                 self.metadata.id.clone(),
                 TaskEvent::Failed(error),
             ));
