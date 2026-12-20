@@ -9,9 +9,7 @@ use crate::android_stay_awake_restore_panel::{
     AndroidStayAwakeRestorePanel, AndroidStayAwakeRestorePanelAction,
 };
 use app_core::android_accessibility_service_summary::AndroidAccessibilityServiceSummary;
-use app_core::android_app_update::{
-    evaluate_android_app_update, AndroidAppUpdateCheckResult, AndroidAppUpdateStatus,
-};
+use app_core::android_app_update::AndroidAppUpdateStatus;
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
 use app_core::android_diagnostics::{
     AndroidDeviceCheckSummary, AndroidDeviceLockState, AndroidUiScanSummary,
@@ -22,6 +20,7 @@ use app_core::android_status::{
 };
 use app_core::android_ui_scan_failure_kind::AndroidUiScanFailureKind;
 use app_core::cancellation::CancellationToken;
+use app_integration::AndroidCleanAdPlan;
 use app_integration::{
     classify_android_ui_scan_failure, validate_adb_path_with_cancellation, AndroidAdbCandidate,
     AndroidAdbProvider, AndroidAdbSource, AndroidCleanAdUpdateReceipt, AndroidCleanAdUpdateService,
@@ -56,7 +55,7 @@ pub(super) enum AndroidUiScanOutcome {
 }
 
 enum AndroidVersionEvent {
-    Checked(Result<AndroidAppUpdateCheckResult, String>),
+    Checked(Result<AndroidCleanAdPlan, String>),
     Installed(Result<AndroidCleanAdUpdateReceipt, String>),
 }
 
@@ -89,7 +88,7 @@ pub(super) struct AndroidDevicePanel {
     active_cancellation: Option<CancellationToken>,
     upstream_pending: Option<Receiver<AndroidVersionEvent>>,
     upstream_cancellation: Option<CancellationToken>,
-    upstream_check: Option<Result<AndroidAppUpdateCheckResult, String>>,
+    upstream_check: Option<Result<AndroidCleanAdPlan, String>>,
     upstream_history_event: Option<bool>,
     cleanad_update_history_event: Option<bool>,
     cleanad_update_install_result: Option<Result<AndroidCleanAdUpdateReceipt, String>>,
@@ -183,13 +182,7 @@ impl AndroidDevicePanel {
             Some(Ok(AndroidVersionEvent::Installed(result))) => {
                 self.cleanad_update_history_event = Some(result.is_ok());
                 self.cleanad_update_install_result = Some(result.clone());
-                self.upstream_check = Some(result.and_then(|receipt| {
-                    evaluate_android_app_update(
-                        &receipt.installed_version,
-                        &receipt.installed_version,
-                    )
-                    .map_err(|error| error.to_string())
-                }));
+                self.upstream_check = result.err().map(Err);
                 self.upstream_pending = None;
                 self.upstream_cancellation = None;
                 self.cleanad_update_installing = false;
@@ -514,7 +507,8 @@ impl AndroidDevicePanel {
         }
         if let Some(result) = &self.upstream_check {
             match result {
-                Ok(result) => {
+                Ok(plan) => {
+                    let result = plan.check();
                     ui.label(format!(
                         "{}: {}",
                         crate::language::text(language, "android_cleanad_device_version"),
@@ -1478,6 +1472,9 @@ impl AndroidDevicePanel {
             return;
         };
         let app_root = self.app_root.clone();
+        let Some(Ok(plan)) = self.upstream_check.as_ref().cloned() else {
+            return;
+        };
         let source = self.cleanad_update_source;
         let cancellation = CancellationToken::default();
         let worker_cancellation = cancellation.clone();
@@ -1490,7 +1487,12 @@ impl AndroidDevicePanel {
                 worker_cancellation.clone(),
             )
             .and_then(|session| {
-                AndroidCleanAdUpdateService.update_device(&session, source, &worker_cancellation)
+                AndroidCleanAdUpdateService.update_device(
+                    &session,
+                    &plan,
+                    source,
+                    &worker_cancellation,
+                )
             })
             .map_err(|error| error.to_string());
             let _ = sender.send(AndroidVersionEvent::Installed(result));
@@ -1512,6 +1514,7 @@ impl AndroidDevicePanel {
             self.cleanad_update_confirmation_open = false;
             return;
         };
+        let check = check.check();
         let current_version = check.current_version.clone();
         let latest_version = check.latest_version.clone();
         let device = self

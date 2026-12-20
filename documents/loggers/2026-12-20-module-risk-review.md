@@ -35,3 +35,5 @@ cargo check --locked --offline -j 4 -p app-platform-posix -p app-integration \
 以上为修复前基线。以下按问题编号记录增量。
 
 - **R1**　macOS 离线 cargo check 覆盖 app-unified 和两个打包器，退出 0。iconutil 成功从新目录生成 ICNS，未修改原始 PNG。
+
+- **R2**　cleanad_confirmation_binds_device_versions_and_artifact 通过，覆盖相同计划、换设备、已装版本变化、目标变化、同版本摘要变化。静态核对安装只在校验之后执行。未连接 ADB。

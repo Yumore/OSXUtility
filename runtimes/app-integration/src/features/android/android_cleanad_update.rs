@@ -46,16 +46,54 @@ pub struct AndroidCleanAdUpdateReceipt {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AndroidCleanAdUpdateService;
 
+#[derive(Clone, Eq, PartialEq)]
+pub struct AndroidCleanAdPlan {
+    serial: String,
+    check: AndroidAppUpdateCheckResult,
+    asset: AndroidAsset,
+}
+
+impl AndroidCleanAdPlan {
+    pub fn check(&self) -> &AndroidAppUpdateCheckResult {
+        &self.check
+    }
+
+    fn validate(
+        &self,
+        serial: &str,
+        installed: &str,
+        manifest: &ValidatedReleaseManifest,
+    ) -> Result<(), AppError> {
+        if self.serial != serial
+            || self.check.current_version != installed
+            || self.check.latest_version != manifest.version
+            || self.asset != manifest.android_asset
+            || self.check.status != AndroidAppUpdateStatus::UpdateAvailable
+        {
+            return Err(AppError::new(
+                "设备、版本或发布文件已变化，请重新检查并确认更新。",
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl AndroidCleanAdUpdateService {
     /// Checks the fixed official release manifest against the app version on the selected device.
     pub fn check_device(
         &self,
         session: &AndroidDeviceSession,
         cancellation: &CancellationToken,
-    ) -> Result<AndroidAppUpdateCheckResult, AppError> {
+    ) -> Result<AndroidCleanAdPlan, AppError> {
         let installed_version = session.read_cleanad_version()?;
         let manifest = load_release_manifest(cancellation)?;
-        evaluate_android_app_update(&installed_version, &manifest.version).map_err(AppError::new)
+        let check = evaluate_android_app_update(&installed_version, &manifest.version)
+            .map_err(AppError::new)?;
+        Ok(AndroidCleanAdPlan {
+            serial: session.serial().to_owned(),
+            check,
+            asset: manifest.android_asset,
+        })
     }
 
     /// Downloads the version-pinned official APK, checks its size and SHA-256, then updates only
@@ -63,18 +101,13 @@ impl AndroidCleanAdUpdateService {
     pub fn update_device(
         &self,
         session: &AndroidDeviceSession,
+        plan: &AndroidCleanAdPlan,
         source: AndroidCleanAdUpdateSource,
         cancellation: &CancellationToken,
     ) -> Result<AndroidCleanAdUpdateReceipt, AppError> {
         let previous_version = session.read_cleanad_version()?;
         let manifest = load_release_manifest(cancellation)?;
-        let check = evaluate_android_app_update(&previous_version, &manifest.version)
-            .map_err(AppError::new)?;
-        if check.status != AndroidAppUpdateStatus::UpdateAvailable {
-            return Err(AppError::new(
-                "设备上的 Android CleanAD 已是最新版本；未下载或安装更新。",
-            ));
-        }
+        plan.validate(session.serial(), &previous_version, &manifest)?;
         if cancellation.is_cancelled() {
             return Err(AppError::new("Android CleanAD 更新已取消。"));
         }
@@ -122,7 +155,8 @@ impl AndroidCleanAdUpdateService {
             )));
         }
 
-        let installed_version = session.install_cleanad_update(apk.path(), &manifest.version)?;
+        let installed_version =
+            session.install_cleanad_update(apk.path(), &previous_version, &manifest.version)?;
         Ok(AndroidCleanAdUpdateReceipt {
             previous_version,
             installed_version,
@@ -139,7 +173,7 @@ struct ReleaseManifest {
     artifacts: serde_json::Map<String, serde_json::Value>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 struct AndroidAsset {
     size: u64,
     sha256: String,
@@ -348,4 +382,35 @@ fn create_runtime() -> Result<tokio::runtime::Runtime, AppError> {
         .enable_all()
         .build()
         .map_err(|error| AppError::new(format!("启动 Android 更新任务失败：{error}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanad_confirmation_binds_device_versions_and_artifact() {
+        let mut manifest = ValidatedReleaseManifest {
+            version: "2.0.0".into(),
+            android_asset: AndroidAsset {
+                size: 123,
+                sha256: "a".repeat(64),
+                gitee_url: "source-a".into(),
+                github_url: "source-b".into(),
+            },
+        };
+        let plan = AndroidCleanAdPlan {
+            serial: "device".into(),
+            check: evaluate_android_app_update("1.0.0", "2.0.0").unwrap(),
+            asset: manifest.android_asset.clone(),
+        };
+        assert!(plan.validate("device", "1.0.0", &manifest).is_ok());
+        assert!(plan.validate("other", "1.0.0", &manifest).is_err());
+        assert!(plan.validate("device", "1.1.0", &manifest).is_err());
+        manifest.version = "3.0.0".into();
+        assert!(plan.validate("device", "1.0.0", &manifest).is_err());
+        manifest.version = "2.0.0".into();
+        manifest.android_asset.sha256 = "b".repeat(64);
+        assert!(plan.validate("device", "1.0.0", &manifest).is_err());
+    }
 }

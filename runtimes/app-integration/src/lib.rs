@@ -122,7 +122,8 @@ pub use android_backup::{
     AndroidLegacyBackupDiscovery,
 };
 pub use android_cleanad_update::{
-    AndroidCleanAdUpdateReceipt, AndroidCleanAdUpdateService, AndroidCleanAdUpdateSource,
+    AndroidCleanAdPlan, AndroidCleanAdUpdateReceipt, AndroidCleanAdUpdateService,
+    AndroidCleanAdUpdateSource,
 };
 pub use android_cleanup::AndroidCleanupScanner;
 pub use android_device_session::AndroidDeviceSession;

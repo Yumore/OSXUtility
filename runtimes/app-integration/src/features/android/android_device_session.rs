@@ -107,10 +107,16 @@ impl AndroidDeviceSession {
     pub(crate) fn install_cleanad_update(
         &self,
         apk_path: &Path,
+        confirmed_version: &str,
         expected_version: &str,
     ) -> Result<String, AppError> {
         self.with_exclusive(|session| {
             let current_version = session.read_cleanad_version_locked()?;
+            if current_version != confirmed_version {
+                return Err(AppError::new(
+                    "下载期间设备版本已变化，未安装，请重新检查并确认。",
+                ));
+            }
             let update = evaluate_android_app_update(&current_version, expected_version)
                 .map_err(AppError::new)?;
             if update.status != AndroidAppUpdateStatus::UpdateAvailable {
