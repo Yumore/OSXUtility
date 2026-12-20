@@ -595,6 +595,7 @@ struct UnifiedApp {
     pending_cleaner_language_pack: Option<Receiver<cleaner_language_pack::TranslationPackEvent>>,
     cleaner_language_pack_started: bool,
     preferences_error: Option<String>,
+    migration_save_warning: Option<String>,
     page: Page,
     agent_catalog_panel: agent_catalog_ui::AgentCatalogPanel,
     overview_mode: overview_ui::OverviewMode,
@@ -1271,6 +1272,16 @@ impl UnifiedApp {
             .record_sampled_session_error(context, error, max_samples);
     }
 
+    fn persist_ui_preferences(&mut self) {
+        self.preferences_error = self.preferences.save().err();
+        if self.migration_save_warning.is_some() {
+            self.migration_save_warning = self.preferences_error.clone();
+        }
+        if let Some(error) = self.preferences_error.as_deref() {
+            self.record_preferences_save_error(error);
+        }
+    }
+
     pub(crate) fn record_preferences_save_error(&self, error: &str) {
         self.record_session_error("Save UI preferences", error, 3);
     }
@@ -1532,10 +1543,7 @@ impl UnifiedApp {
                 Err(error) => {
                     self.preferences.application_tray_enabled = false;
                     self.preferences.application_tray_start_hidden = false;
-                    self.preferences_error = self.preferences.save().err();
-                    if let Some(error) = self.preferences_error.as_deref() {
-                        self.record_preferences_save_error(error);
-                    }
+                    self.persist_ui_preferences();
                     self.application_tray_error = Some(error);
                 }
             }
@@ -1654,10 +1662,10 @@ impl UnifiedApp {
         #[cfg(target_os = "macos")]
         macos_window::connect(context);
         cjk_font::install_cjk_fallback(context);
-        let (mut preferences, preferences_error) =
+        let (mut preferences, preferences_error, migration_save_warning) =
             match user_preferences::UserPreferences::load() {
-                Ok(preferences) => (preferences, None),
-                Err(error) => (user_preferences::UserPreferences::default(), Some(error)),
+                Ok((preferences, warning)) => (preferences, warning.clone(), warning),
+                Err(error) => (user_preferences::UserPreferences::default(), Some(error), None),
             };
         if !preferences.application_tray_enabled {
             preferences.application_tray_start_hidden = false;
@@ -2352,6 +2360,7 @@ impl UnifiedApp {
             pending_cleaner_language_pack: None,
             cleaner_language_pack_started: false,
             preferences_error,
+            migration_save_warning,
             page: Page::Overview,
             agent_catalog_panel: agent_catalog_ui::AgentCatalogPanel::default(),
             overview_mode: overview_ui::OverviewMode::Overview,
@@ -8805,7 +8814,17 @@ impl UnifiedApp {
                     });
                 }
             });
-        if let Some(error) = self.preferences_error.as_deref() {
+        if let Some(error) = self.migration_save_warning.as_deref() {
+            ui.colored_label(app_material::warning(), error);
+            if ui.button(language::text(language, "preferences_retry_migration")).clicked() {
+                let previous_error = self.preferences_error.take();
+                let preserve = previous_error != self.migration_save_warning;
+                self.persist_ui_preferences();
+                if preserve {
+                    self.preferences_error = previous_error;
+                }
+            }
+        } else if let Some(error) = self.preferences_error.as_deref() {
             ui.colored_label(
                 app_material::warning(),
                 language::text(language, "preferences_unavailable"),
@@ -8928,7 +8947,9 @@ impl eframe::App for UnifiedApp {
                 Some(Ok(Ok(()))) => {
                     self.pending_legacy_kudu_autostart = None;
                     self.preferences.pending_legacy_kudu_autostart = None;
-                    if let Err(error) = self.preferences.save() {
+                    self.persist_ui_preferences();
+                    if let Some(error) = &self.preferences_error {
+                        self.migration_save_warning = Some(error.clone());
                         self.activity_task_handle.record_sampled_session_error(
                             "Save migrated Kudu sign-in launch",
                             error.as_str(),
@@ -10117,11 +10138,7 @@ impl eframe::App for UnifiedApp {
                 } else {
                     None
                 };
-            let preferences_save_error = self.preferences.save().err();
-            if let Some(error) = preferences_save_error.as_deref() {
-                self.record_preferences_save_error(error);
-            }
-            self.preferences_error = preferences_save_error;
+            self.persist_ui_preferences();
             #[cfg(windows)]
             if self.preferences_error.is_none() {
                 self.preferences_error = rule_save_error;
@@ -10166,10 +10183,7 @@ impl eframe::App for UnifiedApp {
             self.preferences.desktop_overlay_enabled,
         ) {
             self.preferences.desktop_overlay_enabled = false;
-            self.preferences_error = self.preferences.save().err();
-            if let Some(error) = self.preferences_error.as_deref() {
-                self.record_preferences_save_error(error);
-            }
+            self.persist_ui_preferences();
         }
         #[cfg(target_os = "macos")]
         if !self.preferences.desktop_overlay_enabled {
@@ -10193,10 +10207,7 @@ impl eframe::App for UnifiedApp {
             if let Some(language) = selected_language {
                 if self.preferences.language != language {
                     self.preferences.language = language;
-                    self.preferences_error = self.preferences.save().err();
-                    if let Some(error) = self.preferences_error.as_deref() {
-                        self.record_preferences_save_error(error);
-                    }
+                    self.persist_ui_preferences();
                 }
             }
             if let Some(options) = options {
@@ -10206,10 +10217,7 @@ impl eframe::App for UnifiedApp {
                     self.preferences.application_tray_start_hidden = false;
                 }
                 self.preferences.first_run_onboarding_completed = true;
-                self.preferences_error = self.preferences.save().err();
-                if let Some(error) = self.preferences_error.as_deref() {
-                    self.record_preferences_save_error(error);
-                }
+                self.persist_ui_preferences();
                 #[cfg(windows)]
                 {
                     if options.scheduled_clean {

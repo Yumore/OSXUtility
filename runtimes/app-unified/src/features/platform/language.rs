@@ -1630,6 +1630,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "quick_scan" => ["快速扫描", "快速掃描", "Quick scan"],
         "full_scan" => ["完整扫描", "完整掃描", "Full scan"],
         "days_ago" => ["天前", "天前", "days ago"],
+        "preferences_retry_migration" => ["重新保存迁移后的设置", "重新儲存移轉後的設定", "Retry saving migrated settings"],
         "preferences_unavailable" => [
             "偏好设置无法读取或保存",
             "偏好設定無法讀取或儲存",

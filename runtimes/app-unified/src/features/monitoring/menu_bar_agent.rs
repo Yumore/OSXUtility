@@ -198,7 +198,7 @@ pub(super) fn run() -> Result<(), String> {
         next_process_refresh: Instant::now(),
         next_preferences_refresh: Instant::now(),
         language: crate::user_preferences::UserPreferences::load()
-            .map(|preferences| preferences.language)
+            .map(|(preferences, _)| preferences.language)
             .unwrap_or(crate::language::Language::System),
         event_proxy: proxy,
         process_count: 0,
@@ -236,7 +236,12 @@ impl AgentApplication {
         let now = Instant::now();
         if now >= self.next_preferences_refresh {
             match crate::user_preferences::UserPreferences::load() {
-                Ok(preferences) => self.language = preferences.language,
+                Ok((preferences, warning)) => {
+                    self.language = preferences.language;
+                    if let Some(error) = warning {
+                        eprintln!("OSXUtility menu bar preferences not saved: {error}");
+                    }
+                }
                 Err(error) => eprintln!("OSXUtility menu bar language could not be read: {error}"),
             }
             self.next_preferences_refresh = now + Duration::from_secs(5);

@@ -166,19 +166,18 @@ impl Default for UserPreferences {
 }
 
 impl UserPreferences {
-    pub(crate) fn load() -> Result<Self, String> {
+    pub(crate) fn load() -> Result<(Self, Option<String>), String> {
         let path = preferences_path()?;
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 #[cfg(target_os = "macos")]
-                let mut preferences =
+                let (mut preferences, _) =
                     import_legacy_preferences(Self::default(), true, true, true, true, true)?;
                 #[cfg(target_os = "macos")]
                 {
                     preferences.first_run_onboarding_completed = false;
-                    let _ = preferences.save();
-                    return Ok(preferences);
+                    return Ok(preferences.finish_load(true, &path));
                 }
                 #[cfg(windows)]
                 {
@@ -200,17 +199,19 @@ impl UserPreferences {
                     let imported_kudu = import_legacy_kudu_preferences(&mut preferences);
                     let kudu_autostart_migration =
                         migrate_legacy_kudu_autostart_preference(&mut preferences);
-                    if imported || imported_kudu || kudu_autostart_migration || legacy_acknowledged
-                    {
-                        let _ = preferences.save();
-                    }
-                    return Ok(preferences);
+                    return Ok(preferences.finish_load(
+                        imported
+                            || imported_kudu
+                            || kudu_autostart_migration
+                            || legacy_acknowledged,
+                        &path,
+                    ));
                 }
                 #[cfg(all(not(target_os = "macos"), not(windows)))]
                 {
                     let mut preferences = Self::default();
                     preferences.first_run_onboarding_completed = false;
-                    return Ok(preferences);
+                    return Ok((preferences, None));
                 }
             }
             Err(error) => return Err(format!("Could not inspect UI preferences: {error}")),
@@ -250,10 +251,10 @@ impl UserPreferences {
                 .is_none(),
             values.get("language").is_none(),
         );
-        let preferences = serde_json::from_value(values)
+        let preferences: Self = serde_json::from_value(values)
             .map_err(|error| format!("UI preferences are invalid: {error}"))?;
         #[cfg(windows)]
-        let preferences = {
+        let (preferences, migrated) = {
             let mut preferences = preferences;
             let imported = matches!(
                 crate::legacy_cleaner_preferences::import_supported(
@@ -274,13 +275,13 @@ impl UserPreferences {
             }
             let kudu_autostart_migration =
                 migrate_legacy_kudu_autostart_preference(&mut preferences);
-            if imported || kudu_autostart_migration || legacy_acknowledged == Some(true) {
-                let _ = preferences.save();
-            }
-            preferences
+            (
+                preferences,
+                imported || kudu_autostart_migration || legacy_acknowledged == Some(true),
+            )
         };
         #[cfg(target_os = "macos")]
-        let preferences = import_legacy_preferences(
+        let (preferences, migrated) = import_legacy_preferences(
             preferences,
             missing_legacy_settings.0,
             missing_legacy_settings.1,
@@ -288,17 +289,28 @@ impl UserPreferences {
             missing_legacy_settings.3,
             missing_legacy_settings.4,
         )?;
-        let mut preferences = preferences;
-        let supported_language = preferences.language.user_selectable();
-        if supported_language != preferences.language {
-            preferences.language = supported_language;
-            let _ = preferences.save();
-        }
-        Ok(preferences)
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let migrated = false;
+        Ok(preferences.finish_load(migrated, &path))
+    }
+
+    fn finish_load(mut self, migrated: bool, path: &Path) -> (Self, Option<String>) {
+        let language = self.language.user_selectable();
+        let changed = migrated || language != self.language;
+        self.language = language;
+        let warning = if changed {
+            self.save_to(path).err()
+        } else {
+            None
+        };
+        (self, warning)
     }
 
     pub(crate) fn save(&self) -> Result<(), String> {
-        let path = preferences_path()?;
+        self.save_to(&preferences_path()?)
+    }
+
+    fn save_to(&self, path: &Path) -> Result<(), String> {
         let parent = path
             .parent()
             .ok_or_else(|| "The UI preferences directory is unavailable.".to_owned())?;
@@ -409,7 +421,7 @@ fn import_legacy_preferences(
     import_channel: bool,
     import_store_region: bool,
     import_language: bool,
-) -> Result<UserPreferences, String> {
+) -> Result<(UserPreferences, bool), String> {
     let (overlay, automatic_checks, update_channel, store_region, language) =
         load_legacy_preferences(
             import_overlay,
@@ -454,10 +466,7 @@ fn import_legacy_preferences(
         preferences.language = supported_language;
         imported = true;
     }
-    if imported {
-        let _ = preferences.save();
-    }
-    Ok(preferences)
+    Ok((preferences, imported))
 }
 
 #[cfg(target_os = "macos")]
@@ -609,4 +618,22 @@ fn validate_directory(path: &Path) -> Result<(), String> {
             .map_err(|error| format!("Could not secure UI preferences directory: {error}"))?;
     }
     Ok(())
+}
+
+#[test]
+fn failed_migration_keeps_values_and_can_be_retried() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("preferences.json");
+    std::fs::create_dir(&path).unwrap();
+    let original = UserPreferences {
+        update_channel: UpdateChannel::Beta,
+        ..Default::default()
+    };
+    let (loaded, warning) = original.clone().finish_load(true, &path);
+    assert!(warning.is_some());
+    assert_eq!(loaded.update_channel, original.update_channel);
+    std::fs::remove_dir(&path).unwrap();
+    loaded.save_to(&path).unwrap();
+    let saved: UserPreferences = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(saved, loaded);
 }

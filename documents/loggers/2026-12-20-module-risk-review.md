@@ -47,3 +47,5 @@ cargo check --locked --offline -j 4 -p app-platform-posix -p app-integration \
 - **R6**　两队列各 101 条并模拟跨页重复，去重后 202 个任务。新增即完成和失败各提示一次，首次历史和重复快照不重播。下载模块测试通过。
 
 - **R7**　用 sleep、超量输出、模拟耗时事务和 5,000 轮活动事件验证超时、后台继续、取消、完成及失败。修正 ProcessRunner 测试对 Windows COMSPEC 的依赖。未实测图形帧耗时或 Linux 提权。
+
+- **R8**　用目录占据预期文件路径模拟写入失败，验证 Beta 通道等值保留，解除阻塞后重试并反序列化比对成功。未模拟真实磁盘耗尽或 Windows 注册表导入。
