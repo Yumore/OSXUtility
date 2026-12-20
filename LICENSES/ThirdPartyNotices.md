@@ -70,3 +70,9 @@ The Rust implementation retains selected functionality ported from these upstrea
 - **regex Rust crate 1.13.1** — MIT OR Apache-2.0; [repository](https://github.com/rust-lang/regex); licenses: [MIT](third-party/regex-1.13.1-MIT.txt) and [Apache-2.0](third-party/regex-1.13.1-Apache-2.0.txt). The Machunt shell-startup migration uses it to preserve the upstream suspicious-command matching expression; no upstream source is modified. Cargo release packaging also collects this crate's license texts.
 
 License and notice files for active downloaded runtime modules are mirrored under [`third-party/runtime/`](third-party/runtime/), grouped by module. Release packaging includes notices and licenses for the shipped ClamAV and WinGet runtimes. YARA-X is linked as an in-process Rust crate and its license and notice are included under `runtimes/yaraX/`; legacy PowerShell 7 and MaterialSkin license caches remain local and are excluded.
+
+## macOS Rust dependency license recovery
+
+On 2026-12-20, the locked macOS dependency inventory contained 72 crates whose registry archives omitted a root license text. `third-party/cargo-missing-SOURCES.tsv` records each exact crate version, Cargo SPDX expression, repository, upstream revision where published, selected license text and the basis for that text. Copies of upstream license files are retained under `third-party/cargo-missing/<crate>-<version>/`.
+
+For packages whose Cargo archive has no license file and whose upstream release declares a standard SPDX license, the corresponding text from SPDX License List commit 8ef412df51e71cd92dafdf837676973375627222 is included with Cargo package author attribution. For egui 0.33.3 and objc2 releases, a MIT option documented by that upstream project is selected. The egui font crate keeps its font notices, which the collector copies from the locked registry source. Verify changes to the lockfile and rerun the collector for both Darwin targets before release.

@@ -1,0 +1,84 @@
+name	version	spdx	repository	revision	basis	file
+alloc-stdlib	0.3.0	BSD-3-Clause	https://github.com/dropbox/rust-alloc-no-stdlib	0a81fd6928ea3b33c8cd484aa4575d50ffb98012	upstream-file	cargo-missing/alloc-stdlib-0.3.0/LICENSE
+ascii_tree	0.1.1	MIT	https://github.com/bpressure/ascii_tree		SPDX License List 8ef412df51e71cd92dafdf837676973375627222 MIT; Cargo authors	cargo-missing/ascii_tree-0.1.1/LICENSE.txt
+asn1-rs-impl	0.2.0	MIT/Apache-2.0	https://github.com/rusticata/asn1-rs.git	a20e5f7319c896737ad0f2557037817b91ad854f	upstream-file	cargo-missing/asn1-rs-impl-0.2.0/LICENSE-APACHE
+block	0.1.6	MIT	http://github.com/SSheldon/rust-block	47178790cfc9d4a8b092051d8b413b78bd31254a	SPDX License List 8ef412df51e71cd92dafdf837676973375627222 MIT; Cargo authors	cargo-missing/block-0.1.6/LICENSE.txt
+block2	0.5.1	MIT	https://github.com/madsmtm/objc2	4fc083f1c6d6784577e38b0ee8dbd344481e2fd2	upstream-file	cargo-missing/block2-0.5.1/LICENSE.txt
+burnout-wim	3.4.1	MIT	https://github.com/Stiven-Gjekaj/burnout	9064f205f804e8c5e43bb8c73ad3740b0d059d3d	upstream-file	cargo-missing/burnout-wim-3.4.1/LICENSE
+cranelift-assembler-x64	0.135.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/cranelift-assembler-x64-0.135.8/LICENSE
+cranelift-assembler-x64-meta	0.135.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/cranelift-assembler-x64-meta-0.135.8/LICENSE
+cranelift-bitset	0.135.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/cranelift-bitset-0.135.8/LICENSE
+cranelift-isle	0.135.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime/tree/main/cranelift/isle	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/cranelift-isle-0.135.8/LICENSE
+cranelift-srcgen	0.135.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/cranelift-srcgen-0.135.8/LICENSE
+crc-catalog	2.5.0	MIT OR Apache-2.0	https://github.com/akhilles/crc-catalog.git	ed4ad631f22b05055c21a3a4127eb7cf6d75bb62	upstream-file	cargo-missing/crc-catalog-2.5.0/MIT.txt
+dispatch	0.2.0	MIT	http://github.com/SSheldon/rust-dispatch	82d6c7a5b75dc0c71c3f46f87bb6c16a476f7748	SPDX License List 8ef412df51e71cd92dafdf837676973375627222 MIT; Cargo authors	cargo-missing/dispatch-0.2.0/LICENSE.txt
+dispatch2	0.3.1	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	8852b424193ca41602281b3d7540d7c8ed51e49a	upstream-file	cargo-missing/dispatch2-0.3.1/LICENSE.md
+egui_extras	0.33.3	MIT OR Apache-2.0	https://github.com/emilk/egui	44cdd653e2317d300fb8a6c9c36b03f23991e803	upstream-file	cargo-missing/egui_extras-0.33.3/LICENSE-APACHE
+enum-map	2.7.3	MIT OR Apache-2.0	https://codeberg.org/xfix/enum-map	c788a9c4bd0431308d889942719f7a38761d9884	upstream-file	cargo-missing/enum-map-2.7.3/MIT.txt
+enum-map-derive	0.17.0	MIT OR Apache-2.0	https://codeberg.org/xfix/enum-map	2026968c30ad14d268f3d70c618a704e22a3b980	upstream-file	cargo-missing/enum-map-derive-0.17.0/MIT.txt
+eventsource-stream	0.2.3	MIT OR Apache-2.0	https://github.com/jpopesculian/eventsource-stream	3d46f1c758f9ee4681e9da0427556d24c53f9c01	SPDX License List 8ef412df51e71cd92dafdf837676973375627222 MIT; Cargo authors	cargo-missing/eventsource-stream-0.2.3/LICENSE.txt
+hadris-common	2.5.0	MIT	https://github.com/hxyulin/hadris	d94747a8f859168c0bd7f0af42c0d6eefac9a71b	upstream-file	cargo-missing/hadris-common-2.5.0/LICENSE-MIT
+hadris-fixed	2.5.0	MIT	https://github.com/hxyulin/hadris	d94747a8f859168c0bd7f0af42c0d6eefac9a71b	upstream-file	cargo-missing/hadris-fixed-2.5.0/LICENSE-MIT
+hadris-io	2.5.0	MIT	https://github.com/hxyulin/hadris	d94747a8f859168c0bd7f0af42c0d6eefac9a71b	upstream-file	cargo-missing/hadris-io-2.5.0/LICENSE-MIT
+hadris-iso	2.5.0	MIT	https://github.com/hxyulin/hadris	d94747a8f859168c0bd7f0af42c0d6eefac9a71b	upstream-file	cargo-missing/hadris-iso-2.5.0/LICENSE-MIT
+hadris-macros	2.5.0	MIT	https://github.com/hxyulin/hadris	d94747a8f859168c0bd7f0af42c0d6eefac9a71b	upstream-file	cargo-missing/hadris-macros-2.5.0/LICENSE-MIT
+hadris-part	2.5.0	MIT	https://github.com/hxyulin/hadris	d94747a8f859168c0bd7f0af42c0d6eefac9a71b	upstream-file	cargo-missing/hadris-part-2.5.0/LICENSE-MIT
+hadris-path	2.5.0	MIT	https://github.com/hxyulin/hadris	d94747a8f859168c0bd7f0af42c0d6eefac9a71b	upstream-file	cargo-missing/hadris-path-2.5.0/LICENSE-MIT
+jsonschema	0.18.3	MIT	https://github.com/Stranger6667/jsonschema-rs	11ebbaaececc1830f093dca229a28c0a5ebdf877	upstream-file	cargo-missing/jsonschema-0.18.3/LICENSE
+mac-notification-sys	0.6.15	MIT/Apache-2.0	https://github.com/h4llow3En/mac-notification-sys	deb559683962d314a7693478476bf8d052efa84e	upstream-file	cargo-missing/mac-notification-sys-0.6.15/LICENSE-Apache
+malloc_buf	0.0.6	MIT	https://github.com/SSheldon/malloc_buf	a7811e5f4c6f9685dd57ad9bfe34e9bf6b0ba4f9	SPDX License List 8ef412df51e71cd92dafdf837676973375627222 MIT; Cargo authors	cargo-missing/malloc_buf-0.0.6/LICENSE.txt
+objc-foundation	0.1.1	MIT	http://github.com/SSheldon/rust-objc-foundation	0c157a59b7931430ed5ac7839381470b0c516d3c	SPDX License List 8ef412df51e71cd92dafdf837676973375627222 MIT; Cargo authors	cargo-missing/objc-foundation-0.1.1/LICENSE.txt
+objc-sys	0.3.5	MIT	https://github.com/madsmtm/objc2	4fc083f1c6d6784577e38b0ee8dbd344481e2fd2	upstream-file	cargo-missing/objc-sys-0.3.5/LICENSE.txt
+objc2	0.5.3	MIT	https://github.com/madsmtm/objc2	5237cbf081d04ef75a1f6a207b4018e7c1ae7438	upstream-file	cargo-missing/objc2-0.5.3/LICENSE.txt
+objc2	0.6.5	MIT	https://github.com/madsmtm/objc2	d7d2fa23ceaa5e6096c923b081040e5d81b3b9df	upstream-file	cargo-missing/objc2-0.6.5/LICENSE.md
+objc2-app-kit	0.2.2	MIT	https://github.com/madsmtm/objc2	e282618be4c3a3b9542957e0c8540e9588472ce8	upstream-file	cargo-missing/objc2-app-kit-0.2.2/LICENSE.txt
+objc2-av-foundation	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-av-foundation-0.3.2/LICENSE.md
+objc2-avf-audio	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-avf-audio-0.3.2/LICENSE.md
+objc2-cloud-kit	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-cloud-kit-0.3.2/LICENSE.md
+objc2-core-audio	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-core-audio-0.3.2/LICENSE.md
+objc2-core-audio-types	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-core-audio-types-0.3.2/LICENSE.md
+objc2-core-data	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-core-data-0.3.2/LICENSE.md
+objc2-core-foundation	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-core-foundation-0.3.2/LICENSE.md
+objc2-core-graphics	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-core-graphics-0.3.2/LICENSE.md
+objc2-core-image	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-core-image-0.3.2/LICENSE.md
+objc2-core-media	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-core-media-0.3.2/LICENSE.md
+objc2-core-text	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-core-text-0.3.2/LICENSE.md
+objc2-core-video	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-core-video-0.3.2/LICENSE.md
+objc2-encode	4.1.0	MIT	https://github.com/madsmtm/objc2	8d214f5477365ffcbcbb7de058c86ed9a518efb7	upstream-file	cargo-missing/objc2-encode-4.1.0/LICENSE.md
+objc2-finder-sync	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-finder-sync-0.3.2/LICENSE.md
+objc2-foundation	0.2.2	MIT	https://github.com/madsmtm/objc2	e282618be4c3a3b9542957e0c8540e9588472ce8	upstream-file	cargo-missing/objc2-foundation-0.2.2/LICENSE.txt
+objc2-foundation	0.3.2	MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-foundation-0.3.2/LICENSE.md
+objc2-image-io	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-image-io-0.3.2/LICENSE.md
+objc2-io-kit	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-io-kit-0.3.2/LICENSE.md
+objc2-media-toolbox	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-media-toolbox-0.3.2/LICENSE.md
+objc2-metal	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-metal-0.3.2/LICENSE.md
+objc2-open-directory	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-open-directory-0.3.2/LICENSE.md
+objc2-quartz-core	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-quartz-core-0.3.2/LICENSE.md
+objc2-service-management	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream-file	cargo-missing/objc2-service-management-0.3.2/LICENSE.md
+objc_id	0.1.1	MIT	http://github.com/SSheldon/rust-objc-id	6527cdf28fef2b155c67c1681f548ecfd794003c	SPDX License List 8ef412df51e71cd92dafdf837676973375627222 MIT; Cargo authors	cargo-missing/objc_id-0.1.1/LICENSE.txt
+profiling	1.0.18	MIT OR Apache-2.0	https://github.com/aclysma/profiling	8271551172eb6fa4cba47369aedd93790c623df9	upstream-file	cargo-missing/profiling-1.0.18/LICENSE-APACHE
+pulley-interpreter	48.0.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime/tree/main/pulley	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/pulley-interpreter-48.0.8/LICENSE
+pulley-macros	48.0.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime/tree/main/pulley/macros	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/pulley-macros-48.0.8/LICENSE
+tinyzip	0.4.0	MIT	https://github.com/lovasoa/tinyzip	26cdbc441d5db08ac26bfbd7ba23557707d8524a	SPDX License List 8ef412df51e71cd92dafdf837676973375627222 MIT; Cargo authors	cargo-missing/tinyzip-0.4.0/LICENSE.txt
+wasm-encoder	0.245.1	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT	https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder	76927bf4bdbddf4b15f835c5eddfffbdfe3bdbd5	upstream-file	cargo-missing/wasm-encoder-0.245.1/LICENSE-APACHE
+wasmparser	0.245.1	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT	https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser	76927bf4bdbddf4b15f835c5eddfffbdfe3bdbd5	upstream-file	cargo-missing/wasmparser-0.245.1/LICENSE-APACHE
+wasmtime-internal-component-util	48.0.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/wasmtime-internal-component-util-48.0.8/LICENSE
+wasmtime-internal-core	48.0.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/wasmtime-internal-core-48.0.8/LICENSE
+wasmtime-internal-jit-icache-coherence	48.0.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/wasmtime-internal-jit-icache-coherence-48.0.8/LICENSE
+wasmtime-internal-versioned-export-macros	48.0.8	Apache-2.0 WITH LLVM-exception	https://github.com/bytecodealliance/wasmtime	7b6c29ec3e9a49c97da231665cbd8eead9ccbda0	upstream-file	cargo-missing/wasmtime-internal-versioned-export-macros-48.0.8/LICENSE
+yara-x	1.22.1	BSD-3-Clause	https://github.com/VirusTotal/yara-x	198fa48a5fbab79b88edc9bb16df99da4caffe91	upstream-file	cargo-missing/yara-x-1.22.1/LICENSE
+yara-x-macros	1.22.1	BSD-3-Clause	https://github.com/VirusTotal/yara-x	198fa48a5fbab79b88edc9bb16df99da4caffe91	upstream-file	cargo-missing/yara-x-macros-1.22.1/LICENSE
+yara-x-parser	1.22.1	BSD-3-Clause	https://github.com/VirusTotal/yara-x	198fa48a5fbab79b88edc9bb16df99da4caffe91	upstream-file	cargo-missing/yara-x-parser-1.22.1/LICENSE
+yara-x-proto	1.22.1	BSD-3-Clause	https://github.com/VirusTotal/yara-x	198fa48a5fbab79b88edc9bb16df99da4caffe91	upstream-file	cargo-missing/yara-x-proto-1.22.1/LICENSE
+zune-inflate	0.2.54	MIT OR Apache-2.0 OR Zlib	https://github.com/etemesi254/zune-image	69502ce83fdfecdd0beefd677e2abb3781b29d98	upstream-file	cargo-missing/zune-inflate-0.2.54/LICENSE-ZLIB
+ecolor	0.33.3	MIT OR Apache-2.0	https://github.com/emilk/egui	44cdd653e2317d300fb8a6c9c36b03f23991e803	upstream MIT option in egui release	cargo-missing/ecolor-0.33.3/LICENSE-MIT.txt
+eframe	0.33.3	MIT OR Apache-2.0	https://github.com/emilk/egui	44cdd653e2317d300fb8a6c9c36b03f23991e803	upstream MIT option in egui release	cargo-missing/eframe-0.33.3/LICENSE-MIT.txt
+egui	0.33.3	MIT OR Apache-2.0	https://github.com/emilk/egui	44cdd653e2317d300fb8a6c9c36b03f23991e803	upstream MIT option in egui release	cargo-missing/egui-0.33.3/LICENSE-MIT.txt
+egui-winit	0.33.3	MIT OR Apache-2.0	https://github.com/emilk/egui	44cdd653e2317d300fb8a6c9c36b03f23991e803	upstream MIT option in egui release	cargo-missing/egui-winit-0.33.3/LICENSE-MIT.txt
+egui_glow	0.33.3	MIT OR Apache-2.0	https://github.com/emilk/egui	44cdd653e2317d300fb8a6c9c36b03f23991e803	upstream MIT option in egui release	cargo-missing/egui_glow-0.33.3/LICENSE-MIT.txt
+emath	0.33.3	MIT OR Apache-2.0	https://github.com/emilk/egui	44cdd653e2317d300fb8a6c9c36b03f23991e803	upstream MIT option in egui release	cargo-missing/emath-0.33.3/LICENSE-MIT.txt
+epaint	0.33.3	MIT OR Apache-2.0	https://github.com/emilk/egui	44cdd653e2317d300fb8a6c9c36b03f23991e803	upstream MIT option in egui release	cargo-missing/epaint-0.33.3/LICENSE-MIT.txt
+epaint_default_fonts	0.33.3	(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0	https://github.com/emilk/egui	44cdd653e2317d300fb8a6c9c36b03f23991e803	upstream MIT option in egui; font notices collected from crate	cargo-missing/epaint_default_fonts-0.33.3/LICENSE-MIT.txt
+block2	0.6.2	MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream MIT option in objc2 release	cargo-missing/block2-0.6.2/LICENSE-MIT.txt
+objc2-app-kit	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream MIT option in objc2 release	cargo-missing/objc2-app-kit-0.3.2/LICENSE-MIT.txt
+objc2-uniform-type-identifiers	0.3.2	Zlib OR Apache-2.0 OR MIT	https://github.com/madsmtm/objc2	7b1abfd750a2cacaea71d6a56ecfb83cb7de560b	upstream MIT option in objc2 release	cargo-missing/objc2-uniform-type-identifiers-0.3.2/LICENSE-MIT.txt

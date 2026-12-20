@@ -7,22 +7,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const MAX_LICENSE_FILE_BYTES: u64 = 1024 * 1024;
-const EGUI_LICENSE_FALLBACK_CRATES: &[&str] = &[
-    "ecolor",
-    "eframe",
-    "egui",
-    "egui-winit",
-    "egui_glow",
-    "emath",
-    "epaint",
-    "epaint_default_fonts",
-];
-const OBJC2_LICENSE_FALLBACKS: &[(&str, &str)] = &[
-    ("block2", "0.6.2"),
-    ("objc2-app-kit", "0.3.2"),
-    ("objc2-uniform-type-identifiers", "0.3.2"),
-];
-
 fn main() {
     if let Err(error) = run() {
         eprintln!("{error}");
@@ -221,7 +205,7 @@ fn collect_package_licenses(
     let fallback = if pi_rust && license_paths.is_empty() {
         Some((
             root.join("LICENSES/third-party/pi-rust-MIT.txt"),
-            "LICENSE-MIT@pi-rust-0.33.0",
+            "LICENSE-MIT@pi-rust-0.33.0".to_owned(),
         ))
     } else {
         fallback_license(root, &name, &version, license_paths.is_empty())?
@@ -253,7 +237,7 @@ fn collect_package_licenses(
         .collect::<Result<Vec<_>, _>>()?;
     let mut license_files = license_files;
     if let Some((_, fallback_label)) = fallback {
-        license_files.push(fallback_label.to_owned());
+        license_files.push(fallback_label.clone());
     }
     let authors = package
         .get("authors")
@@ -353,31 +337,47 @@ fn fallback_license(
     name: &str,
     version: &str,
     no_discovered_files: bool,
-) -> Result<Option<(PathBuf, &'static str)>, String> {
-    let fallback = if no_discovered_files
-        && version == "0.33.3"
-        && EGUI_LICENSE_FALLBACK_CRATES.contains(&name)
-    {
-        Some((
-            root.join("LICENSES/third-party/egui-0.33.3-MIT.txt"),
-            "LICENSE-MIT@egui-0.33.3",
-        ))
-    } else if no_discovered_files && OBJC2_LICENSE_FALLBACKS.contains(&(name, version)) {
-        Some((
-            root.join("LICENSES/third-party/objc2-MIT.txt"),
-            "LICENSE-MIT@objc2-0.3.2",
-        ))
-    } else {
-        None
-    };
-    if let Some((path, label)) = fallback {
-        if !path.is_file() {
+) -> Result<Option<(PathBuf, String)>, String> {
+    if !no_discovered_files {
+        return Ok(None);
+    }
+    let manifest = root.join("LICENSES/third-party/cargo-missing-SOURCES.tsv");
+    let text = fs::read_to_string(&manifest)
+        .map_err(|error| format!("could not read {}: {error}", manifest.display()))?;
+    for line in text.lines().skip(1) {
+        let fields = line.split('\t').collect::<Vec<_>>();
+        if fields.len() != 7 || fields[0] != name || fields[1] != version {
+            continue;
+        }
+        let relative = Path::new(fields[6]);
+        if relative.is_absolute()
+            || relative
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+            || (!fields[5].contains("upstream") && !fields[5].starts_with("SPDX "))
+        {
             return Err(format!(
-                "required fallback license is missing: {}",
-                path.display()
+                "unsafe or unsupported license provenance for {name} {version}"
             ));
         }
-        return Ok(Some((path, label)));
+        let source = root.join("LICENSES/third-party").join(relative);
+        let canonical = fs::canonicalize(&source)
+            .map_err(|error| format!("could not resolve license for {name} {version}: {error}"))?;
+        let license_root = fs::canonicalize(root.join("LICENSES/third-party/cargo-missing"))
+            .map_err(|error| format!("could not resolve cargo license directory: {error}"))?;
+        if !canonical.starts_with(license_root)
+            || !fs::metadata(&canonical)
+                .map_err(|error| format!("could not inspect {}: {error}", canonical.display()))?
+                .is_file()
+        {
+            return Err(format!(
+                "license for {name} {version} escapes its source directory"
+            ));
+        }
+        return Ok(Some((
+            canonical,
+            format!("{}@{} ({})", fields[3], version, fields[5]),
+        )));
     }
     Ok(None)
 }
@@ -427,4 +427,38 @@ fn required_field_text(value: &Value, name: &str) -> Result<String, String> {
     field_text(value, name)
         .map(str::to_owned)
         .ok_or_else(|| format!("cargo metadata package is missing {name}"))
+}
+
+#[cfg(test)]
+mod provenance_tests {
+    use super::*;
+
+    #[test]
+    fn every_previous_darwin_gap_has_version_pinned_provenance_and_text() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source =
+            fs::read_to_string(root.join("LICENSES/third-party/cargo-missing-SOURCES.tsv"))
+                .unwrap();
+        let rows = source.lines().skip(1).collect::<Vec<_>>();
+        assert!(rows.len() >= 83);
+        for row in rows {
+            let columns = row.split('\t').collect::<Vec<_>>();
+            assert_eq!(columns.len(), 7);
+            assert!(!columns[0].is_empty() && !columns[1].is_empty());
+            assert!(!columns[2].is_empty() && !columns[3].is_empty());
+            assert!(!columns[5].is_empty());
+            if !columns[5].starts_with("SPDX ") {
+                assert!(!columns[4].is_empty());
+            }
+            let file = root.join("LICENSES/third-party").join(columns[6]);
+            assert!(
+                file.is_file(),
+                "{} {} missing {}",
+                columns[0],
+                columns[1],
+                file.display()
+            );
+            assert!(fs::metadata(&file).unwrap().len() > 500);
+        }
+    }
 }

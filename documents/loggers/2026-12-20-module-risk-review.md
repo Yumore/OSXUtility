@@ -159,3 +159,16 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 ```
 
 </details>
+
+## R4 许可缺件补齐（2026-12-20）
+
+初始 Intel/Apple Silicon 许可采集分别报告 72 个缺件且名单一致。逐条读取 Cargo metadata 的版本、SPDX、authors、repository 和 `cargo_vcs_info.json` 提交。上游 Cargo 发布包不含许可正文的旧 crate，使用 [SPDX License List](https://github.com/spdx/license-list-data/tree/main/text) 对应标准许可并把 Cargo authors 写入 MIT 文本。egui 0.33.3 和 objc2 上游许可明确提供 MIT 选择项，复用已随仓库登记的 MIT 文本。全部依据记录于 `LICENSES/third-party/cargo-missing-SOURCES.tsv`。
+
+| 复核 | 结果 |
+| --- | --- |
+| 缺件版本与许可来源表 | 83 条含 72 个先前缺件，另含此前采集器已有 egui/objc2 特例，避免替换为新规则后产生回归。 |
+| 许可采集器回归 | 新增 pinned provenance 完整性测试，核对版本、来源依据、路径及文本存在，1 项通过。 |
+| x86_64 / aarch64 metadata + tree 采集 | 分别输出 578、573 项依赖和完整 manifest，无 missing-license-files.txt。 |
+| macOS 严格打包 | `OSXUTILITY_LOCAL_PREVIEW=0` 实际组装主程序、menu bar helper 和 Finder 扩展，成功；3 份 Info.plist 校验通过，codesign --verify --deep --strict 通过。 |
+
+注意，一份合法许可文本不替代依赖声明要求的全部许可证选项。各目录按锁定 SPDX 选择上游提供或明确允许的许可全文。字体附加许可继续由采集器从 epaint 字体目录收集。实际预览/正式包已置于临时测试路径，未纳入仓库。未公证或上传发行。
