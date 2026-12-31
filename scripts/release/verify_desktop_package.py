@@ -3,8 +3,10 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -102,6 +104,45 @@ def check_windows(root):
     return main
 
 
+def validate_smoke(lines):
+    stages = ("Overview", "Scan", "Hosts", "Inputs", "Preview")
+    if len(lines) != len(stages) + 1 or lines[-1] != "zip-roundtrip 32":
+        raise ValueError(f"Incomplete GUI smoke run: {lines}")
+    digests = set()
+    for stage, line in zip(stages, lines):
+        match = re.fullmatch(rf"{stage} ([0-9]+)x([0-9]+) ([0-9a-f]{{64}})", line)
+        if not match or int(match[1]) < 640 or int(match[2]) < 400:
+            raise ValueError(f"Invalid GUI frame for {stage}: {line}")
+        if match[3] in digests:
+            raise ValueError(f"Unchanged GUI frame at {stage}")
+        digests.add(match[3])
+
+
+def smoke_gui(main, report):
+    env = os.environ.copy()
+    if os.name == "nt" and "OSXUTILITY_TEST_MESA" in env:
+        # Only the disposable extraction gets software OpenGL, after inventory and --version.
+        mesa = Path(env["OSXUTILITY_TEST_MESA"])
+        required(mesa / "opengl32.dll")
+        for dll in mesa.glob("*.dll"):
+            with required(dll).open("rb") as source, (main.parent / dll.name).open("xb") as dest:
+                shutil.copyfileobj(source, dest)
+        env["GALLIUM_DRIVER"] = "llvmpipe"
+    with tempfile.TemporaryDirectory() as temp:
+        env.update(TMPDIR=temp, TMP=temp, TEMP=temp)
+        with (report / "gui-smoke.log").open("wb") as log:
+            result = subprocess.run([main, "--internal-gui-smoke"], cwd=temp, env=env,
+                                    stdout=log, stderr=subprocess.STDOUT, timeout=120)
+    output = (report / "gui-smoke.log").read_text(encoding="utf-8", errors="replace")
+    lines = [line.removeprefix("OSXUTILITY_SMOKE ") for line in output.splitlines()
+             if line.startswith("OSXUTILITY_SMOKE ")]
+    if result.returncode or "panicked at" in output or "GUI smoke failed" in output:
+        raise RuntimeError(f"GUI smoke failed ({result.returncode}): {output[-1500:]}")
+    validate_smoke(lines)
+    for line in lines:
+        print(f"GUI smoke: {line}")
+
+
 def verify(package, target, root, report):
     arch, _, system, *_ = target.split("-")
     platform = {"darwin": "macos", "linux": "linux", "windows": "windows"}[system]
@@ -127,6 +168,7 @@ def verify(package, target, root, report):
         raise ValueError(f"Unexpected startup result: {version!r}")
     print(version)
     (report / "startup.txt").write_text(version + "\n", encoding="utf-8")
+    smoke_gui(main, report)
 
 
 def main():

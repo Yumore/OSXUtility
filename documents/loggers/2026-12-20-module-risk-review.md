@@ -233,3 +233,9 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 [运行 52908039907](https://github.com/Yumore/OSXUtility/actions/runs/52908039907) 的 macOS 和 Linux 四项通过，Windows 已越过许可与暂存校验。归档入口返回“检查发行路径失败，os error 1”。原遍历将 Windows 盘符前缀作为独立目录查询，修正为从完整卷根开始检查。复核还发现 ZIP 和原文件两端单次读取长度可能不同，已改为按实际字节对齐比较。
 
 macOS 上提取实际归档检查函数，使用本项目 app-core 编译隔离测试。路径穿越、规范目录与未创建的子路径、符号链接父目录、分段短读与内容差异共四项通过。Windows GNU 三个包的全部二进制通过交叉检查。实际原生打包以[后续工作流](https://github.com/Yumore/OSXUtility/actions/workflows/package-platforms.yml)对应提交为准。
+
+## 五架构包内冒烟扩展（2026-12-31）
+
+- 以 `d1b086071` 为基线。actionlint 1.7.12 与 Python 验证器测试 4 组通过，包含步骤缺失、异常或重复帧、错误退出码、工作线程 panic 等负例。
+- Intel macOS 上 `cargo build --offline --locked -p app-unified -j 6` 通过，保留 8 条未使用函数警告。将本次 dev 主程序与本机已有的 release Finder 扩展交给严格模式打包器，使用 ditto 创建 ZIP 并用 `verify_desktop_package.py` 解包复核。plist、架构、签名完整性、资源和版本校验均成功。
+- 包内 GUI 返回五个互异的 2240 × 1440 帧摘要，完成空目录扫描、Hosts 只读检查及 ZIP 的 32 字节逐字节比对，进程正常退出。五个 release 构建以对应提交的 Actions 任务及其验证 artifact 为准。覆盖范围与复现入口见[打包说明](../bugfixes/2026-12-20-github-actions-platform-packaging.md)。

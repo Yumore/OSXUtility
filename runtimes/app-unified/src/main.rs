@@ -506,6 +506,8 @@ use zeroize::Zeroize;
 #[path = "features/applications/update_checks.rs"]
 mod application_update_checks;
 
+#[path = "features/platform/gui_smoke.rs"]
+mod gui_smoke;
 #[path = "features/platform/page_router.rs"]
 mod page_router;
 use page_router::Page;
@@ -531,6 +533,7 @@ enum PackageSource {
 }
 
 struct UnifiedApp {
+    smoke: Option<gui_smoke::Smoke>,
     #[cfg(target_os = "macos")]
     macos_navigation: macos_navigation::MacosNavigation,
     platform: Platform,
@@ -1588,14 +1591,19 @@ impl UnifiedApp {
         let _ = notification.show();
     }
 
-    fn new(context: &egui::Context) -> Self {
+    fn new(context: &egui::Context, driver: Option<gui_smoke::Smoke>) -> Self {
+        let smoke = driver.is_some();
         #[cfg(target_os = "macos")]
         macos_window::connect(context);
         cjk_font::install_cjk_fallback(context);
         let (mut preferences, preferences_error, migration_save_warning) =
-            match user_preferences::UserPreferences::load() {
-                Ok((preferences, warning)) => (preferences, warning.clone(), warning),
-                Err(error) => (user_preferences::UserPreferences::default(), Some(error), None),
+            if smoke {
+                (gui_smoke::preferences(), None, None)
+            } else {
+                match user_preferences::UserPreferences::load() {
+                    Ok((preferences, warning)) => (preferences, warning.clone(), warning),
+                    Err(error) => (user_preferences::UserPreferences::default(), Some(error), None),
+                }
             };
         if !preferences.application_tray_enabled {
             preferences.application_tray_start_hidden = false;
@@ -1824,9 +1832,12 @@ impl UnifiedApp {
         #[cfg(target_os = "macos")]
         let (sparkle_recovery_sender, sparkle_recovery_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
-        std::thread::spawn(move || {
-            let _ = sparkle_recovery_sender.send(sparkle_installer::recover_interrupted_installs());
-        });
+        if !smoke {
+            std::thread::spawn(move || {
+                let _ = sparkle_recovery_sender
+                    .send(sparkle_installer::recover_interrupted_installs());
+            });
+        }
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::new(activity_task_handle.clone());
         #[cfg(any(unix, windows))]
@@ -1898,9 +1909,17 @@ impl UnifiedApp {
             ),
         );
         #[cfg(windows)]
-        let schedule_start_error = kudu_schedule_runtime.start().err();
+        let schedule_start_error = if smoke {
+            None
+        } else {
+            kudu_schedule_runtime.start().err()
+        };
         #[cfg(unix)]
-        let schedule_start_error = posix_kudu_schedule_runtime.start().err();
+        let schedule_start_error = if smoke {
+            None
+        } else {
+            posix_kudu_schedule_runtime.start().err()
+        };
         #[cfg(windows)]
         let schedule_runtime_provider: std::sync::Arc<
             dyn app_core::kudu_schedule::KuduScheduleRuntimeProvider,
@@ -2244,7 +2263,7 @@ impl UnifiedApp {
         #[cfg(target_os = "macos")]
         let (main_app_login_item_sender, main_app_login_item_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
-        {
+        if !smoke {
             std::thread::spawn(move || {
                 let _ = main_app_login_item_sender
                     .send(service_management::main_app_login_item_status());
@@ -2278,6 +2297,7 @@ impl UnifiedApp {
             },
         );
         let mut app = Self {
+            smoke: driver,
             #[cfg(target_os = "macos")]
             macos_navigation: macos_navigation::MacosNavigation::default(),
             platform: Platform::detect(),
@@ -2288,7 +2308,7 @@ impl UnifiedApp {
             #[cfg(windows)]
             pending_legacy_kudu_autostart,
             pending_cleaner_language_pack: None,
-            cleaner_language_pack_started: false,
+            cleaner_language_pack_started: smoke,
             preferences_error,
             migration_save_warning,
             page: Page::Overview,
@@ -2324,7 +2344,7 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             sparkle_install_error: None,
             #[cfg(target_os = "macos")]
-            pending_sparkle_recovery: Some(sparkle_recovery_receiver),
+            pending_sparkle_recovery: (!smoke).then_some(sparkle_recovery_receiver),
             #[cfg(target_os = "macos")]
             sparkle_recovery_messages: Vec::new(),
             #[cfg(target_os = "macos")]
@@ -2716,7 +2736,7 @@ impl UnifiedApp {
             monitor_cpu_history: std::collections::VecDeque::new(),
             monitor_error: None,
             monitor_loaded: false,
-            monitor_auto_refresh: true,
+            monitor_auto_refresh: !smoke,
             monitor_process_sort: monitoring::ProcessSort::Memory,
             monitor_last_refresh: None,
             pending_monitoring: None,
@@ -2766,13 +2786,13 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             menu_bar_agent_status: None,
             #[cfg(target_os = "macos")]
-            pending_menu_bar_agent: Some(menu_bar_agent_receiver),
+            pending_menu_bar_agent: (!smoke).then_some(menu_bar_agent_receiver),
             #[cfg(target_os = "macos")]
             menu_bar_agent_error: None,
             #[cfg(target_os = "macos")]
             main_app_login_item_status: None,
             #[cfg(target_os = "macos")]
-            pending_main_app_login_item: Some(main_app_login_item_receiver),
+            pending_main_app_login_item: (!smoke).then_some(main_app_login_item_receiver),
             #[cfg(target_os = "macos")]
             main_app_login_item_error: None,
             #[cfg(target_os = "macos")]
@@ -2942,6 +2962,9 @@ impl UnifiedApp {
         let scan_default = app.engine_settings_operations.scan_default();
         app.combined_scan_operations
             .apply_scan_default(scan_default);
+        if smoke {
+            return app;
+        }
         match memory_automation::load() {
             Ok(state) => app.automation = state,
             Err(error) => app.automation_notice = Some(error),
@@ -3529,6 +3552,9 @@ impl UnifiedApp {
     }
 
     fn persist_automation(&mut self) {
+        if self.smoke.is_some() {
+            return;
+        }
         match memory_automation::save(&self.automation) {
             Ok(()) => {
                 self.automation_notice = None;
@@ -8498,6 +8524,15 @@ impl UnifiedApp {
 }
 
 impl eframe::App for UnifiedApp {
+    fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
+        if self.smoke.is_some() {
+            input
+                .events
+                .retain(|event| matches!(event, egui::Event::Screenshot { .. }));
+            input.dropped_files.clear();
+        }
+    }
+
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.theme = theme_mode(context.theme());
         if self.preferences.language.effective() == language::Language::English
@@ -8636,7 +8671,7 @@ impl eframe::App for UnifiedApp {
         }
         self.prepare_page_frame(context);
         #[cfg(target_os = "macos")]
-        {
+        if self.smoke.is_none() {
             let finder_application_paths = finder_uninstall::take_application_paths();
             if !finder_application_paths.is_empty() {
                 self.restore_application_window(context);
@@ -8714,7 +8749,9 @@ impl eframe::App for UnifiedApp {
             );
         }
         #[cfg(target_os = "macos")]
-        self.update_menu_bar_tray(context);
+        if self.smoke.is_none() {
+            self.update_menu_bar_tray(context);
+        }
         #[cfg(unix)]
         {
             let storage_history_other_operations_busy =
@@ -8994,8 +9031,10 @@ impl eframe::App for UnifiedApp {
                 self.record_automation_action(&action, &target, &detail);
             }
         }
-        self.maybe_start_scheduled_security_scan();
-        self.maybe_start_scheduled_beaglex_scan();
+        if self.smoke.is_none() {
+            self.maybe_start_scheduled_security_scan();
+            self.maybe_start_scheduled_beaglex_scan();
+        }
         let previous_preferences = self.preferences.clone();
         #[cfg(windows)]
         self.legacy_ccleaner_config_migration_panel
@@ -9134,6 +9173,10 @@ impl eframe::App for UnifiedApp {
                 });
                 self.pending_onboarding_autostart = Some(receiver);
             }
+        }
+        if let Some(mut smoke) = self.smoke.take() {
+            smoke.update(self, context);
+            self.smoke = Some(smoke);
         }
     }
 
@@ -9362,13 +9405,24 @@ fn main() {
         let arguments = std::env::args_os().skip(2).collect::<Vec<_>>();
         std::process::exit(machunt_audit::run_cli(&arguments));
     }
-    if let Err(error) = run_application() {
+    let smoke = std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--internal-gui-smoke"));
+    let profile = smoke.then(gui_smoke::isolated_profile);
+    let completed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let driver = smoke.then(|| gui_smoke::Smoke::new(completed.clone()));
+    let result = run_application(driver);
+    drop(profile);
+    if let Err(error) = result {
         eprintln!("OSXUtility failed to start: {error}");
+        std::process::exit(1);
+    }
+    if smoke && !completed.get() {
+        eprintln!("GUI smoke failed before completion");
         std::process::exit(1);
     }
 }
 
-fn run_application() -> eframe::Result<()> {
+fn run_application(smoke: Option<gui_smoke::Smoke>) -> eframe::Result<()> {
     let application_title = if cfg!(windows) {
         "AntiDefender"
     } else {
@@ -9389,7 +9443,7 @@ fn run_application() -> eframe::Result<()> {
         let mut app = eframe::create_native(
             application_title,
             options,
-            Box::new(|creation_context| Ok(Box::new(UnifiedApp::new(&creation_context.egui_ctx)))),
+            Box::new(move |cc| Ok(Box::new(UnifiedApp::new(&cc.egui_ctx, smoke)))),
             &event_loop,
         );
         event_loop.run_app(&mut app)?;
@@ -9399,6 +9453,6 @@ fn run_application() -> eframe::Result<()> {
     eframe::run_native(
         application_title,
         options,
-        Box::new(|creation_context| Ok(Box::new(UnifiedApp::new(&creation_context.egui_ctx)))),
+        Box::new(move |cc| Ok(Box::new(UnifiedApp::new(&cc.egui_ctx, smoke)))),
     )
 }

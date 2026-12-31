@@ -65,6 +65,9 @@ jobs:
         with:
           python-version: "3.13"
 
+      - name: Test GUI verification failure cases
+        run: python -B scripts/release/test_verify_desktop_package.py
+
       - name: Fetch and verify Windows release resources
         if: runner.os == 'Windows'
         run: python scripts/release/verify_windows_lfs.py --pull
@@ -87,7 +90,9 @@ jobs:
             libxcb-render0-dev \
             libxcb-shape0-dev \
             libxcb-xfixes0-dev \
-            libxkbcommon-dev
+            libxkbcommon-dev \
+            libgl1-mesa-dri \
+            dbus-x11 xauth xvfb
 
       - name: Install Windows GNU linker
         if: runner.os == 'Windows'
@@ -158,8 +163,31 @@ jobs:
           }
           Write-Host "$hash  $($package.Name)"
 
-      - name: Verify unpacked application and startup
-        run: python scripts/release/verify_desktop_package.py "${{ matrix.target }}" "${{ matrix.package }}"
+      - name: Prepare Windows software OpenGL for GUI tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'mesa.7z'
+          $mesa = Join-Path $env:RUNNER_TEMP 'mesa'
+          curl.exe --fail --location --retry 3 --output $archive 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z'
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to download Mesa.' }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c') {
+            throw 'Unexpected Mesa archive digest.'
+          }
+          7z x $archive "-o$mesa" 'x64\*.dll' -y
+          if ($LASTEXITCODE -ne 0) { throw 'Mesa extraction failed.' }
+          "OSXUTILITY_TEST_MESA=$mesa\x64" >> $env:GITHUB_ENV
+
+      - name: Verify unpacked application, GUI rendering and core operations
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          launcher=()
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            export LIBGL_ALWAYS_SOFTWARE=1
+            launcher=(dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24")
+          fi
+          "${launcher[@]}" python scripts/release/verify_desktop_package.py "$EXPECTED_TARGET" "${{ matrix.package }}"
 
       - name: Summarize build errors in the failed check
         if: failure()

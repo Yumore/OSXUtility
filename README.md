@@ -74,7 +74,9 @@ scripts/BuildRust.ps1 -Action FinalizeRelease
 | Linux x86_64、AArch64 | `.tar.gz` |
 | Windows x86_64 | 完整发行 ZIP 及 SHA-256 文件 |
 
-每个架构使用独立 runner 和 artifact，原有 x86_64 名称保留，ARM 包名追加 `-arm64`。Windows 仅拉取发行所需的 ClamAV、WinGet 和字体 LFS 对象。工作流解包核对架构、规则库与关键资源，再调用主程序 `--version` 检查启动。对应的 `-verification` artifact 保存构建日志、文件清单、SHA-256 与启动输出。
+每个架构使用独立 runner 和 artifact，原有 x86_64 名称保留，ARM 包名追加 `-arm64`。Windows 仅拉取发行所需的 ClamAV、WinGet 和字体 LFS 对象。工作流解包核对架构、规则库、关键资源与主程序版本，再启动包内 GUI。冒烟测试会检查总览、空目录扫描、Hosts 只读检查、ZIP 压缩及解压预览的五个渲染画面，并逐字节核对解压结果。通过后才上传应用包。
+
+对应的 `-verification` artifact 保存构建日志、文件清单、SHA-256、版本和 `gui-smoke.log`。Linux 使用 Xvfb，Windows 在临时解包目录加载软件 OpenGL。详见[原生打包与冒烟验证](documents/bugfixes/2026-12-20-github-actions-platform-packaging.md)。
 
 GitHub Actions 上传 artifact 不会创建 GitHub Release，也不执行 macOS 开发者签名或公证。
 
