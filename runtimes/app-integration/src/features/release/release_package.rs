@@ -1746,6 +1746,20 @@ mod tests {
     }
 
     #[test]
+    fn release_excludes_local_backups_reports_and_user_snapshots() {
+        for relative in [
+            "runtimes/backups/hosts/Hosts-example.bak",
+            "runtimes/backups/legacy/restore.json",
+            "runtimes/quarantine/item",
+            "reports/scan.json",
+            "Users/example/AppData/Local/settings.json",
+            "home/example/.config/preferences.json",
+        ] {
+            assert!(!is_allowlisted_path(relative, "test", "123"), "{relative}");
+        }
+    }
+
+    #[test]
     fn release_config_copy_and_stage_filters_share_the_exact_allowlist() {
         for allowed_path in RELEASE_CONFIG_PATHS {
             let relative = Path::new(allowed_path)

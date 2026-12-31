@@ -190,3 +190,9 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 - [修复前运行](https://github.com/Yumore/OSXUtility/actions/runs/52870538719)的 Windows、macOS、Linux 打包步骤分别退出 1、101、1。公开注解显示 macOS 有未使用函数警告，完整日志请求返回 403，无法确认唯一根因。
 - 本机运行 `python3 scripts/release/verify_windows_lfs.py --pull`，按 HEAD 复核 ClamAV 26、WinGet 7、字体 16，共 49 个对象。现有工作区含本地 LFS 缓存。临时文件模拟指针、等长摘要错误及空文件，均被拒绝。
 - 比对 Git 索引和工作区 AndroidAdCleaner 许可，仅换行不同，两个版本的固定 SHA-256 均匹配。对照 21 个受控配置文件，18 个属于发行清单，另 3 个为 Cargo 配置和源码存档。actionlint 1.7.12、两个 Rust 文件的 rustfmt 与差异检查通过。当前主机为 Intel macOS，未在本机执行 Windows FinalizeRelease。
+
+## R12 复核（2026-12-31）
+
+- 对照 `hosts_update.rs`、Git 引入记录及 5 份文件，逐行剔除注释并用 ipaddress 检查有效映射。每份 37 个名称，均含 GitHub 字样并使用公网地址。此统计不确认设备所有者或注释来源。
+- 移除索引后，`git ls-files runtimes/backups/hosts` 为空，5 份原文件均命中忽略规则，统一 CRLF/LF 后逐字节匹配原 Git 对象。
+- macOS 上将 Windows 专用模块的实际白名单函数、常量及新增测试临时提取后运行 `rustc --test`，1 项通过。rustfmt 检查通过。未操作系统 Hosts，未在本机运行 Windows 全量测试。

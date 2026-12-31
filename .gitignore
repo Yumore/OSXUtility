@@ -6,3 +6,4 @@ reports
 releases
 dist
 **/.DS_Store
+/runtimes/backups/hosts/
