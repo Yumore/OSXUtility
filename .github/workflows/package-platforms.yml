@@ -91,8 +91,11 @@ jobs:
             libxcb-shape0-dev \
             libxcb-xfixes0-dev \
             libxkbcommon-dev \
+            libxkbcommon-x11-0 \
             libgl1-mesa-dri \
             dbus-x11 xauth xvfb
+          # winit loads this X11 backend dynamically at window creation.
+          python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
 
       - name: Install Windows GNU linker
         if: runner.os == 'Windows'
@@ -189,7 +192,7 @@ jobs:
           fi
           "${launcher[@]}" python scripts/release/verify_desktop_package.py "$EXPECTED_TARGET" "${{ matrix.package }}"
 
-      - name: Summarize build errors in the failed check
+      - name: Summarize GUI or build errors in the failed check
         if: failure()
         shell: python
         env:
@@ -197,6 +200,14 @@ jobs:
         run: |
           import re
           from pathlib import Path
+          gui = Path("verification/gui-smoke.log")
+          if gui.is_file():
+              details = gui.read_text(encoding="utf-8", errors="replace").splitlines()
+              print("::error::Packaged GUI smoke failed. See gui-smoke.log in the verification artifact.")
+              for line in details[-10:]:
+                  if line.strip() and not line.startswith("OSXUTILITY_SMOKE "):
+                      print("::error::" + line[:500].replace("%", "%25"))
+              raise SystemExit(0)
           log = Path("verification/build.log")
           if log.is_file():
               lines = log.read_text(encoding="utf-8", errors="replace").splitlines()

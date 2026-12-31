@@ -64,3 +64,7 @@
 - `scripts/release/verify_desktop_package.py` 限时 120 秒，核对顺序、退出码和崩溃信息。重复帧、缺步骤和异常退出都会失败。执行 `python -B scripts/release/test_verify_desktop_package.py` 可单独复核判定逻辑。每项的 `-verification/gui-smoke.log` 保存进程输出。
 - Linux 使用 D-Bus 会话、Xvfb 和 Mesa 软件渲染，macOS 使用 runner 桌面会话。Windows 使用 [pal1000/mesa-dist-win 26.3.3](https://github.com/pal1000/mesa-dist-win/releases/tag/26.3.3) 的 release-msvc 构建，[发行脚本许可证为 MIT](https://github.com/pal1000/mesa-dist-win/blob/26.3.3/LICENSE)。工作流固定并验证 7z 摘要，仅在清单校验后向临时副本添加原版 x64 DLL，不修改上游或将其装入发行 ZIP。
 - 测试使用临时用户配置与独立样本，关闭自动更新、计划任务启动、登录项迁移和托盘交互等副作用。程序内切换页面并调用界面使用的任务入口，未模拟鼠标点击，不包含首次引导、管理员写入、真实清理、外部服务、设备或安装升级验证。
+
+### Linux X11 初始化（2026-12-31）
+
+[首次 GUI 运行](https://github.com/Yumore/OSXUtility/actions/runs/52931138051) 的 Ubuntu x64 和 ARM64 均在创建窗口时报告 `Library libxkbcommon-x11.so could not be loaded`。锁定的 `xkbcommon-dl 0.4.2` 动态加载 X11 模块，基础 `libxkbcommon-dev` 未提供该库。两个任务都安装 `libxkbcommon-x11-0`，并在编译前加载 `libxkbcommon-x11.so.0` 检查可用性。Linux 包内 README 也标注该运行依赖。冒烟失败时，Actions 优先显示 GUI 日志末尾，缺少 GUI 日志时保留构建诊断。
