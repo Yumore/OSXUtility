@@ -28,7 +28,7 @@ fn send(inputs: &[INPUT]) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn click(point: egui::Pos2, scale: f32) -> Result<(), String> {
+pub(super) fn pointer_ready(point: egui::Pos2, scale: f32, hovered: bool) -> Result<bool, String> {
     let window = foreground()?;
     let mut pos = POINT {
         x: (point.x * scale).round() as i32,
@@ -38,14 +38,21 @@ pub(super) fn click(point: egui::Pos2, scale: f32) -> Result<(), String> {
     unsafe {
         if !ClientToScreen(window, &mut pos).as_bool()
             || WindowFromPoint(pos) != window
-            || !SetCursorPos(pos.x, pos.y).as_bool()
             || !GetCursorPos(&mut actual).as_bool()
-            || actual.x != pos.x
-            || actual.y != pos.y
         {
             return Err("mouse target not reachable in the application window".into());
         }
+        if actual.x == pos.x && actual.y == pos.y && hovered {
+            return Ok(true);
+        }
+        if !SetCursorPos(pos.x, pos.y).as_bool() {
+            return Err("could not move the system pointer".into());
+        }
     }
+    Ok(false)
+}
+
+pub(super) fn click(_: egui::Pos2, _: f32) -> Result<(), String> {
     send(
         &[MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP].map(|flag| INPUT {
             r#type: INPUT_MOUSE,

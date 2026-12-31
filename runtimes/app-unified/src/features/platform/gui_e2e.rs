@@ -67,6 +67,8 @@ struct Hit {
     center: egui::Pos2,
     clicked: bool,
     focused: bool,
+    #[cfg(windows)]
+    hovered: bool,
 }
 
 // Only the currently requested response on the window thread is observed.
@@ -96,6 +98,8 @@ impl Target for egui::Response {
                     center,
                     clicked: self.clicked_by(egui::PointerButton::Primary),
                     focused: self.has_focus(),
+                    #[cfg(windows)]
+                    hovered: self.hovered(),
                 }));
             } else if matches!(control, Cleanup | Hosts | Archives) {
                 self.scroll_to_me(Some(egui::Align::Center));
@@ -215,8 +219,8 @@ impl Driver {
         let hit = HIT.take();
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
         if elapsed > Duration::from_secs(12) {
-            return Err(format!("timeout at {target:?}, page={:?}, visible={}, sent={}, clicked={}, releases={}, backspaces={}",
-                app.page, hit.is_some(), self.sent, self.clicked, self.releases, self.backspaces));
+            return Err(format!("timeout at {target:?}, page={:?}, center={:?}, pointer={:?}, sent={}, clicked={}, releases={}, backspaces={}",
+                app.page, hit.map(|h| h.center), ctx.pointer_hover_pos(), self.sent, self.clicked, self.releases, self.backspaces));
         }
         if self.index == 0 && !self.sent {
             let root =
@@ -236,8 +240,25 @@ impl Driver {
                 self.center = Some(hit.center);
                 self.stable = 0;
             }
-            self.stable += 1;
+            self.stable = self.stable.saturating_add(1);
             if self.stable < 4 || elapsed < Duration::from_millis(180) {
+                return Ok(false);
+            }
+            #[cfg(target_os = "macos")]
+            if !native::window_ready(self.stable % 10 == 0) {
+                return Ok(false);
+            }
+            // SetCursorPos updates the OS cursor before WM_MOUSEMOVE reaches the widget.
+            // Wait for its hover response in a subsequent frame before sending either button event.
+            #[cfg(windows)]
+            if !native::pointer_ready(
+                hit.center,
+                ctx.pixels_per_point(),
+                hit.hovered
+                    && ctx
+                        .pointer_hover_pos()
+                        .is_some_and(|p| p.distance(hit.center) <= 1.5),
+            )? {
                 return Ok(false);
             }
             native::click(hit.center, ctx.pixels_per_point())?;

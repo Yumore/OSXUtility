@@ -6,12 +6,31 @@ use objc2_foundation::{NSPoint, NSString};
 
 pub(super) const BACKEND: &str = "AppKit";
 
+pub(super) fn window_ready(request_focus: bool) -> bool {
+    let Some(marker) = MainThreadMarker::new() else {
+        return false;
+    };
+    let app = NSApplication::sharedApplication(marker);
+    if app.keyWindow().is_some() {
+        return true;
+    }
+    if request_focus {
+        let windows = app.windows();
+        if let Some(window) = windows
+            .iter()
+            .find(|w| w.isVisible() && w.canBecomeKeyWindow())
+        {
+            #[allow(deprecated)]
+            app.activateIgnoringOtherApps(true);
+            window.makeKeyAndOrderFront(None);
+        }
+    }
+    false
+}
+
 pub(super) fn click(point: egui::Pos2, scale: f32) -> Result<(), String> {
     let app = NSApplication::sharedApplication(MainThreadMarker::new().ok_or("not main thread")?);
-    let window = app
-        .keyWindow()
-        .or_else(|| app.mainWindow())
-        .ok_or("missing AppKit window")?;
+    let window = app.keyWindow().ok_or("missing AppKit key window")?;
     let view = window.contentView().ok_or("missing content view")?;
     let ratio = f64::from(scale) / window.backingScaleFactor();
     let mut pos = NSPoint::new(f64::from(point.x) * ratio, f64::from(point.y) * ratio);
