@@ -305,14 +305,19 @@ fn compare_streams(left: &mut impl Read, right: &mut impl Read) -> Result<(), Ap
         let left_count = left
             .read(&mut left_buffer)
             .map_err(|error| io_error("读取 ZIP 文件内容失败", error))?;
-        let right_count = right
-            .read(&mut right_buffer)
-            .map_err(|error| io_error("读取暂存对照文件失败", error))?;
-        if left_count != right_count || left_buffer[..left_count] != right_buffer[..right_count] {
-            return Err(AppError::new("ZIP 条目内容与暂存文件不一致。"));
-        }
         if left_count == 0 {
-            return Ok(());
+            return match right.read(&mut right_buffer[..1]) {
+                Ok(0) => Ok(()),
+                Ok(_) => Err(AppError::new("ZIP 条目短于暂存文件。")),
+                Err(error) => Err(io_error("检查暂存对照文件末尾失败", error)),
+            };
+        }
+        // A deflate reader can return less than a full block before reaching EOF.
+        right
+            .read_exact(&mut right_buffer[..left_count])
+            .map_err(|error| io_error("读取暂存对照文件失败", error))?;
+        if left_buffer[..left_count] != right_buffer[..left_count] {
+            return Err(AppError::new("ZIP 条目内容与暂存文件不一致。"));
         }
     }
 }
@@ -627,16 +632,22 @@ fn reject_reparse_ancestors(path: &Path) -> Result<(), AppError> {
             .map_err(|error| io_error("获取当前目录失败", error))?
             .join(path)
     };
-    let mut current = PathBuf::new();
-    for component in absolute.components() {
-        current.push(component.as_os_str());
-        match fs::symlink_metadata(&current) {
+    // A Windows verbatim drive prefix by itself is a device, not a directory.
+    // Start with the complete volume root and inspect parents before children.
+    let ancestors: Vec<_> = absolute.ancestors().collect();
+    for current in ancestors.into_iter().rev() {
+        match fs::symlink_metadata(current) {
             Ok(metadata) if is_reparse(&metadata) => {
                 return Err(AppError::new("发行路径包含重解析点。"));
             }
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(io_error("检查发行路径失败", error)),
+            Err(error) => {
+                return Err(io_error(
+                    &format!("检查发行路径 {} 失败", current.display()),
+                    error,
+                ));
+            }
         }
     }
     Ok(())
@@ -692,6 +703,27 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn archive_comparison_checks_bytes_and_length_across_short_reads() {
+        use std::io::Read;
+        let mut split = b"ab".as_slice().chain(b"cdef".as_slice());
+        super::compare_streams(&mut split, &mut b"abcdef".as_slice()).unwrap();
+        let mut split = b"abcd".as_slice().chain(b"ef".as_slice());
+        super::compare_streams(&mut b"abcdef".as_slice(), &mut split).unwrap();
+        for invalid in [b"abcde".as_slice(), b"abcdefg", b"abcDef"] {
+            assert!(super::compare_streams(&mut b"abcdef".as_slice(), &mut &invalid[..]).is_err());
+        }
+    }
+
+    #[test]
+    fn canonical_windows_paths_are_checked_from_the_volume_root() {
+        let directory = TestDirectory::create();
+        let canonical = directory.0.canonicalize().expect("canonical release root");
+        super::reject_reparse_ancestors(&canonical).expect("inspect existing directory");
+        let archive = canonical.join("releases").join("test.zip");
+        super::reject_reparse_ancestors(&archive).expect("inspect future archive path");
     }
 
     #[test]

@@ -227,3 +227,9 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 [运行 52904103344](https://github.com/Yumore/OSXUtility/actions/runs/52904103344) 的 macOS 和 Linux 四项均成功。Windows 已通过编译和链接，在 YARA-X 规则许可检查失败。核对上游提交 `e0a0be54aa1e11ccfd6854e4f19e9476f328fd84`、上游 master 和本地活动库的 LICENSE，三者字节一致。SHA-256 为 `8ac378a5a6716e1aef984c2ea50cbeb28d9a2f0a871846875245f71a02d023fc`。
 
 修复后 `app-integration` 库测试 23 项通过，覆盖完整原文、CRLF、只有标题和缺失各关键条款的样本。使用 Windows 项目 Cargo 配置交叉检查 GUI、CLI、发行工具和编排器全部二进制通过。
+
+### Windows 归档路径与 ZIP 内容比较
+
+[运行 52908039907](https://github.com/Yumore/OSXUtility/actions/runs/52908039907) 的 macOS 和 Linux 四项通过，Windows 已越过许可与暂存校验。归档入口返回“检查发行路径失败，os error 1”。原遍历将 Windows 盘符前缀作为独立目录查询，修正为从完整卷根开始检查。复核还发现 ZIP 和原文件两端单次读取长度可能不同，已改为按实际字节对齐比较。
+
+macOS 上提取实际归档检查函数，使用本项目 app-core 编译隔离测试。路径穿越、规范目录与未创建的子路径、符号链接父目录、分段短读与内容差异共四项通过。Windows GNU 三个包的全部二进制通过交叉检查。实际原生打包以[后续工作流](https://github.com/Yumore/OSXUtility/actions/workflows/package-platforms.yml)对应提交为准。

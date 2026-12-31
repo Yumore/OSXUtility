@@ -42,3 +42,7 @@
 ## Windows YARA-X 规则许可
 
 [ReversingLabs 上游 LICENSE](https://github.com/ReversingLabs/reversinglabs-yara-rules/blob/e0a0be54aa1e11ccfd6854e4f19e9476f328fd84/LICENSE) 从版权声明开始，没有独立的 MIT License 标题。Windows 发行校验按已复核原文的 SHA-256 对照完整文件，兼容 CRLF 和末尾换行。校验不改写原始文件，Win11Debloat 仍使用原有规则。上游如变更版权或许可正文，先核对版本、条款及随包文件，再更新固定摘要。
+
+## Windows ZIP 归档
+
+发行工具只对完整的卷根及其下级路径查询文件属性，从父目录到子目录逐级拒绝重解析点。归档复核按解压流实际返回的字节数从原文件读取相同长度，并检查两端同时结束。不同读取边界不会被误判为内容变化，长度不同或任意字节不符仍会失败。
