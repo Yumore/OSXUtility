@@ -179,3 +179,35 @@ OCR 探测、语言和识别分别限时 3、5、60 秒，标准输出限 1 MiB�
 ### R4 复核结论更新（2026-12-20）
 
 原 R4 修复段记录的 72 项缺件已通过逐包核验补齐。许可文本、来源和版本索引见 `LICENSES/third-party/cargo-missing-SOURCES.tsv`。两个 Darwin 目标的依赖采集均无缺件，macOS 正式严格打包实测成功。更具体的版本和验证命令见[验证日志](../loggers/2026-12-20-module-risk-review.md)。本结论仅适用于当前 Cargo.lock 和实际覆盖的主程序/Finder 依赖树。
+
+## 当前复核与新增风险
+
+原 R1–R10 是修复前检查项，现有修复提交和测试记录分别关闭了资源构建、CleanAD 确认、自更新通道、许可采集、配方诊断、下载队列、后台等待、偏好迁移、Windows 工具路径和页面路由问题。R4 的 72 项许可文本随后已补齐，两个 Darwin 目标采集无缺件，严格 macOS 打包通过。新建的三平台工作流和 README 已提交，但本机没有 GitHub Actions run 结果；Windows 与 Linux 发行环境行为不能由 YAML 静态检查代替。
+
+### R11 · P1 · Windows GitHub Actions 未拉取正式发行所需 LFS 文件
+
+[打包工作流](../../.github/workflows/package-platforms.yml)使用 `actions/checkout@v6`，未启用 LFS，也没有后续定向 `git lfs pull`。checkout 的默认工作区因此可能只包含 LFS pointer。`git check-attr` 确认 ClamAV `clamscan.exe`、WinGet MSIX bundle 和依赖包使用 LFS。Windows `FinalizeRelease` 的 `ReleasePackageService` 会从这些运行时目录复制文件，并要求实际发行文件非空且资源/版本有效。当前工作流的 Windows 发行包可能在准备资源或暂存校验时失败。
+
+**优化方案与验收**　避免盲目拉取整个大型 `runtimes/toolchains` 缓存。先从发行 allowlist 推导 Windows 包必需 LFS 路径，再做 include 受限的 LFS 拉取；拉取后检查目标文件不再以 LFS pointer 格式开头，并按 PE、MSIX、签名数据库或 manifest 预期校验类型和哈希。首次在 GitHub Windows runner 完整运行 FinalizeRelease，保存每阶段日志、ZIP 清单和 sidecar 校验结果。若 checkout action 使用 `lfs: true` 会拉取大量开发工具缓存，应评估成本后再采用。
+
+### R12 · P1 · 仓库含用途未说明的 Hosts 备份文件
+
+`runtimes/backups/hosts` 下有 5 个带 2026 年时间戳的 Git 跟踪 `.bak` 文件。仅检查了路径、数量和 Git 跟踪状态，未读取文件内容，因而不能判断它们是合成测试样本还是来自机器的真实 Hosts 备份，也不能判断是否带有私有内部域名或 IP 记录。Windows release allowlist 的根源和该目录的排除情况应在交付审查中核对。
+
+**优化方案与验收**　确认生成者、用途和保留期限。若是测试样本，迁到明确标注为合成数据的测试 fixture 并核对内容；若来自真实环境，应从版本库和未来发行路径移除，并按需要评估历史提交暴露范围。给发布 allowlist 加自动化负向断言，确认 `runtimes/backups/**`、`reports/**` 和用户目录快照不会进入产物。
+
+### R13 · P2 · 平台与架构验证矩阵不覆盖发布实际环境
+
+GitHub 工作流矩阵目前只构建 Intel macOS、x86_64 Linux 和 x86_64 Windows。Apple Silicon、Linux AArch64、安装后 GUI、签名公证和真实 Android 设备均不在该矩阵中。Linux packager 的 ARM 归档曾通过 ELF 样本验证，但不等同于 Linux GUI 目标构建。Windows 最终阶段还会准备外部发行资源，受网络源可用性和 LFS 检出影响。
+
+**优化方案与验收**　保留 PR 必需矩阵，增加定时或手动的 Apple Silicon/macOS 与 Linux AArch64 构建。为平台分别保存构建日志、产物摘要、解包清单、资源校验和基础启动结果。macOS 签名/公证作为持有发布凭据的受保护发布阶段，不混入普通 PR。Android 设备测试维持单独设备矩阵和外部操作记录。
+
+## 优化路线
+
+1. **先恢复 Windows CI 的可复现输入**　处理 R11，使用最小 LFS 文件集和必需资源检查；验证 Windows 完整 FinalizeRelease。当前 workflow 语法检查已过，平台打包尚未运行。
+2. **清理仓库与交付边界**　确认 R12 文件来源，再自动比较 LFS、Cargo/Git 依赖、上游 manifest、许可证清单与发行 allowlist。生成 SBOM 与包内文件 hash manifest，并拒绝 pointer、未登记二进制和工作区个人备份。
+3. **补全平台证据**　按 R13 建立架构矩阵。每个平台至少保存构建日志、产物摘要、解包清单和基础启动结果；真实权限、系统写入与设备行为分开验收。
+4. **收敛重复入口与共享状态**　继续跟踪 app-ui 与 app-unified 的功能差异。完成用途核对后再决定 app-ui 作为迁移参考、测试 fixture 或可移除成员；不要在 parity 未确认前直接删除。按业务目录逐步把主窗口状态和 worker/pending 结果下沉，保留全局退出与轮询协调职责。
+5. **稳定跨模块契约**　为 app-core 的危险操作、备份恢复、更新计划、取消和审计结果建立 contract tests，再用各平台 fake provider 和真实 runner 分层验证。每个功能应有“无权限、部分成功、取消、超时、重新打开后恢复”边界记录。
+
+本次追加只依据 tracked 文件清单、源码调用、workflow YAML 和现有验证日志做静态复核。未访问备份内容、未执行 Windows/Linux runner、未核验 GitHub Actions 历史，也未触发实际外部资源下载。R11 已由 LFS 属性和发行必需文件调用点证实为工作流缺项，R12 来源仍待内容所有者解释。

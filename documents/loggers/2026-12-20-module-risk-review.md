@@ -172,3 +172,13 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 | macOS 严格打包 | `OSXUTILITY_LOCAL_PREVIEW=0` 实际组装主程序、menu bar helper 和 Finder 扩展，成功；3 份 Info.plist 校验通过，codesign --verify --deep --strict 通过。 |
 
 注意，一份合法许可文本不替代依赖声明要求的全部许可证选项。各目录按锁定 SPDX 选择上游提供或明确允许的许可全文。字体附加许可继续由采集器从 epaint 字体目录收集。实际预览/正式包已置于临时测试路径，未纳入仓库。未公证或上传发行。
+
+## 后续全工程复核
+
+按用户后续要求复核 Cargo workspace 以外的 `configs`、`assets`、`scripts`、runtime、Git LFS 和 `android-cleanad` 子模块边界。源码目录和模块职责摘要更新到[工程业务逻辑总览](../demands/2026-12-13-工程业务逻辑总览.md)第 10 节，风险复核见[模块风险复核](../bugfixes/2026-12-20-module-risk-review.md) R11–R13。
+
+- `actions/checkout` 未配置 LFS。Windows FinalizeRelease 会复制受 LFS 管理的 ClamAV、WinGet 等文件。通过 `.gitattributes`、`git check-attr` 和 `release_package.rs` 调用点确认这是明确的 CI 输入缺口。未访问远程 workflow runs，也未运行 Windows 打包流程。
+- `runtimes/backups/hosts` 有 5 个 Git 跟踪备份文件。只读取文件名和 tracked 状态，没有读取内容。来源、隐私敏感性和是否为合成样本仍未判定。
+- 当前平台工作流只有 macOS Intel、Linux x86_64、Windows x86_64。Apple Silicon、Linux AArch64、平台安装后行为、签名/公证和 Android 真机操作没有新的运行证据。
+
+本次复核是静态盘点和文档更新。未修改运行代码，未触发构建、测试、外部资源准备或第三方发布。
