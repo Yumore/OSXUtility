@@ -280,7 +280,18 @@ fn invoke_release_workflow(
         _ => unreachable!("only release workflow actions are routed here"),
     };
 
-    let build_code = invoke_action(Action::ReleaseTool, paths)?;
+    // Resolve GUI and CLI features in the same build as the release tool. Validation-only
+    // still needs just the tool and must not replace the binaries under inspection.
+    let build_action = if matches!(action, Action::FinalizeRelease)
+        && release_arguments
+            .first()
+            .is_some_and(|arg| arg == "release")
+    {
+        Action::Release
+    } else {
+        Action::ReleaseTool
+    };
+    let build_code = invoke_action(build_action, paths)?;
     if build_code != 0 {
         return Ok(build_code);
     }

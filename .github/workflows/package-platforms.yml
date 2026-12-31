@@ -167,12 +167,17 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: |
+          import re
           from pathlib import Path
           log = Path("verification/build.log")
           if log.is_file():
               lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
-              errors = [line for line in lines if ("error" in line.lower() and "Compiling " not in line) or "失败" in line]
-              for line in (errors or lines)[-8:]:
+              markers = ("error", "ld.exe:", "undefined reference", "cannot find", "cannot open", "失败")
+              errors = [line for line in lines if "Compiling " not in line and any(m in line.lower() for m in markers)]
+              for line in dict.fromkeys(errors[-15:] + lines[-8:]):
+                  line = re.sub(r"https?://\S+", "[URL]", line.strip())
+                  if not line or line.startswith(("= note: ", "Compiling ")):
+                      continue
                   print("::error::" + line[:500].replace("%", "%25"))
 
       - name: Save build and verification evidence

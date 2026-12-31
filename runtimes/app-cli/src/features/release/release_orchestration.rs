@@ -604,13 +604,19 @@ fn compile_release_binaries(root: &Path) -> Result<(), String> {
     ensure_directory(&target_dir)?;
     ensure_no_cargo_processes()?;
 
+    // Keep canonical paths for file validation. MinGW tools need ordinary paths, not
+    // Windows verbatim paths, and must see the same target directory as the first build.
+    let working_directory = std::env::current_dir()
+        .ok()
+        .filter(|dir| fs::canonicalize(dir).is_ok_and(|path| path == root))
+        .unwrap_or_else(|| root.to_path_buf());
     let mut command = Command::new(&rustup);
     command
         .arg("run")
         .arg("stable-x86_64-pc-windows-gnu")
         .arg("cargo")
         .arg("--config")
-        .arg(&cargo_config)
+        .arg("configs/.cargo/config.toml")
         .arg("build")
         .arg("--package")
         .arg("app-unified")
@@ -627,8 +633,8 @@ fn compile_release_binaries(root: &Path) -> Result<(), String> {
         .arg("--target")
         .arg(TARGET_TRIPLE)
         .arg("--target-dir")
-        .arg(&target_dir)
-        .current_dir(root)
+        .arg("outputs/cargo-target")
+        .current_dir(working_directory)
         .env("CARGO_HOME", cargo_home)
         .env("RUSTUP_HOME", rustup_home)
         .env("CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER", gcc)

@@ -34,3 +34,7 @@
 - Linux runner 补充 PipeWire、Clang 和显示依赖，外层与内层 Cargo 统一使用默认源。macOS 先按目标预取离线许可收集所需依赖，禁用预览模式。
 - `scripts/release/verify_desktop_package.py` 在临时目录解包，检查 Mach-O 主程序、菜单栏助手及 Finder 扩展，或检查 ELF64、Windows GUI 与 CLI 的 PE 机器类型。逐包校验 YARA-X 摘要和必需资源，拒绝用户快照、备份和 LFS 指针。
 - 主程序新增只读 `--version` 分支，捕获进程退出状态、系统和架构。通过后才上传对应的应用包。每项的 `-verification` 独立上传已有证据，失败时可能只有部分文件。GUI 交互、安装、Developer ID、公证和 Android 设备操作仍需单独验收。
+
+## Windows 发行链接复核（2026-12-31）
+
+标准 FinalizeRelease 一次构建 GUI、CLI 和发行工具，确保 Cargo 特性和输出目录一致。发行工具继续执行原有的输入检查、Cargo 增量构建、事务部署、外部资源准备与校验。仅验证和单独 BuildMain 保留原工具入口。二次调用仅在当前目录规范化后匹配仓库根目录时复用该路径，配置与目标目录使用仓库相对路径，避免将 Windows 扩展路径直接传给 GNU 工具。失败摘要保留链接器诊断和最后几行输出，过滤 URL。

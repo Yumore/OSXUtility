@@ -215,3 +215,9 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 
 - Intel macOS 原生任务最终也通过打包、验证和上传。初轮结果 2/5，三个失败任务均保留了验证日志。
 - 修复后，Mac 主机 `cargo test --offline --locked -p app-integration --lib` 22 项全部通过，包括诊断记录边界测试。macOS 的 `cargo check --offline --locked -p app-unified -p app-integration` 与 Windows GNU 的 `cargo check --offline --locked --target x86_64-pc-windows-gnu -p app-cli -p app-unified` 均通过。后者使用临时 Zig 0.14.1 C/C++ 编译器及 LLVM windres，仅验证类型与构建脚本，不证明 Windows 原生链接、资源准备或启动成功。
+
+### Windows 发行链接
+
+[运行 52901015391](https://github.com/Yumore/OSXUtility/actions/runs/52901015391) 中两个 Linux 架构与 Apple Silicon 完成打包和启动。Windows 通过第一阶段编译，发行工具调用第二次 Cargo 时，`getrandom` 构建脚本和 `bytemuck_derive` 的链接器返回 1。公开注解没有 ld 的详细原因，无法断言路径是唯一根因。
+
+改动后用 `cargo --config configs/.cargo/config.toml check --offline --locked --target x86_64-pc-windows-gnu` 核对 GUI、CLI 和编排器全部二进制，使用隔离输出目录。编排器本机测试 1 项通过，actionlint、rustfmt、Git 差异检查通过。
