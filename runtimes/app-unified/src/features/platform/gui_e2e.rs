@@ -69,6 +69,8 @@ struct Hit {
     focused: bool,
     #[cfg(windows)]
     hovered: bool,
+    #[cfg(windows)]
+    visible: egui::Rect,
 }
 
 // Only the currently requested response on the window thread is observed.
@@ -100,6 +102,8 @@ impl Target for egui::Response {
                     focused: self.has_focus(),
                     #[cfg(windows)]
                     hovered: self.hovered(),
+                    #[cfg(windows)]
+                    visible: self.interact_rect.intersect(self.ctx.content_rect()),
                 }));
             } else if matches!(control, Cleanup | Hosts | Archives) {
                 self.scroll_to_me(Some(egui::Align::Center));
@@ -215,6 +219,10 @@ impl Driver {
         ctx: &egui::Context,
     ) -> Result<bool, String> {
         ctx.request_repaint_after(Duration::from_millis(35));
+        #[cfg(windows)]
+        if self.index == 0 && self.started.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
         let target = FLOW[self.index];
         let hit = HIT.take();
         let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
@@ -252,12 +260,9 @@ impl Driver {
             // Wait for its hover response in a subsequent frame before sending either button event.
             #[cfg(windows)]
             if !native::pointer_ready(
-                hit.center,
+                hit.visible,
                 ctx.pixels_per_point(),
-                hit.hovered
-                    && ctx
-                        .pointer_hover_pos()
-                        .is_some_and(|p| p.distance(hit.center) <= 1.5),
+                ctx.pointer_hover_pos().filter(|_| hit.hovered),
             )? {
                 return Ok(false);
             }

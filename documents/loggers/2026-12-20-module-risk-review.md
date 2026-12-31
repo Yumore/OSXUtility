@@ -260,3 +260,7 @@ Intel macOS 首轮原生任务通过，验证记录包含 AppKit 19 次释放、
 ### Apple Silicon 调度复核（2026-12-31）
 
 检查运行 `52942796061` 和 `52946749746` 的 ARM64 macOS 任务，均在运行任何步骤前被取消。两份 GitHub 检查注释均为 `The job was not acquired by Runner of type hosted even after multiple attempts`。对照官方架构表更换 ARM64 镜像，核对矩阵仍为五项，目标和产物名称保持一致。
+
+### Windows 解压交互复核（2026-12-31）
+
+第二轮 `52946749746` 中 Linux 两项和 Intel macOS 的交互流程通过，Windows 从原来第二步超时推进至完成前 16 步，解压前的指针定位失败。复核调整仅在 Windows 交互测试分支生效，保留前台窗口、系统指针、控件悬停及操作顺序约束。临时工程 Windows GNU 目标输入模块类型检查通过。

@@ -28,27 +28,42 @@ fn send(inputs: &[INPUT]) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn pointer_ready(point: egui::Pos2, scale: f32, hovered: bool) -> Result<bool, String> {
+pub(super) fn pointer_ready(
+    visible: egui::Rect,
+    scale: f32,
+    hover: Option<egui::Pos2>,
+) -> Result<bool, String> {
     let window = foreground()?;
-    let mut pos = POINT {
-        x: (point.x * scale).round() as i32,
-        y: (point.y * scale).round() as i32,
-    };
     let mut actual = POINT::default();
-    unsafe {
-        if !ClientToScreen(window, &mut pos).as_bool()
-            || WindowFromPoint(pos) != window
-            || !GetCursorPos(&mut actual).as_bool()
-        {
-            return Err("mouse target not reachable in the application window".into());
+    if !unsafe { GetCursorPos(&mut actual) }.as_bool() {
+        return Err("GetCursorPos failed".into());
+    }
+    // A transient overlay may cover the center. Stay inside the same clipped control.
+    for fraction in [0.5, 0.25, 0.75, 0.125, 0.875] {
+        let point = egui::pos2(
+            visible.left() + visible.width() * fraction,
+            visible.center().y,
+        );
+        let mut pos = POINT {
+            x: (point.x * scale).round() as i32,
+            y: (point.y * scale).round() as i32,
+        };
+        if !unsafe { ClientToScreen(window, &mut pos) }.as_bool() {
+            return Err("ClientToScreen failed".into());
         }
-        if actual.x == pos.x && actual.y == pos.y && hovered {
+        if unsafe { WindowFromPoint(pos) } != window {
+            continue;
+        }
+        if actual.x == pos.x && actual.y == pos.y && hover.is_some_and(|p| p.distance(point) <= 1.5)
+        {
             return Ok(true);
         }
-        if !SetCursorPos(pos.x, pos.y).as_bool() {
+        if !unsafe { SetCursorPos(pos.x, pos.y) }.as_bool() {
             return Err("could not move the system pointer".into());
         }
+        return Ok(false);
     }
+    // No safe point yet. Wait for another frame under the existing per-control deadline.
     Ok(false)
 }
 

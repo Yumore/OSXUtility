@@ -99,3 +99,7 @@
 ### Apple Silicon 调度（2026-12-31）
 
 [第一次](https://github.com/Yumore/OSXUtility/actions/runs/52942796061/job/163912930131)和[第二次](https://github.com/Yumore/OSXUtility/actions/runs/52946749746/job/163926118819)的 Apple Silicon 作业均在未获取 `macos-15` 托管 runner 后被取消。仅将此项切换为 [GitHub 列出的 macos-26 ARM64 runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。原生 Rust host、Mach-O 架构、应用包、GUI 及输入验证要求不变。Intel 仍使用 macos-15-intel。
+
+### Windows 解压按钮可达性（2026-12-31）
+
+[第二轮 Windows 任务](https://github.com/Yumore/OSXUtility/actions/runs/52946749746/job/163926119219) 通过 ZIP 预览后在定位解压按钮时停止。当时的合并错误不能确定是坐标转换、命中窗口还是光标查询失败。Windows 端到端测试现在先最大化应用，在同一控件与可见区域的交集内检查候选位置。没有可用位置时在原有时限内等待，不点击其他窗口。坐标转换和光标查询有独立诊断。普通启动和其他平台保持原样。
