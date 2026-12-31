@@ -164,12 +164,14 @@ jobs:
       - name: Summarize build errors in the failed check
         if: failure()
         shell: python
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           from pathlib import Path
           log = Path("verification/build.log")
           if log.is_file():
               lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
-              errors = [line for line in lines if "error" in line.lower() or "失败" in line]
+              errors = [line for line in lines if ("error" in line.lower() and "Compiling " not in line) or "失败" in line]
               for line in (errors or lines)[-8:]:
                   print("::error::" + line[:500].replace("%", "%25"))
 

@@ -1,5 +1,9 @@
 use crate::{UnifiedApp, loading, material_card};
 use app_core::cancellation::CancellationToken;
+#[cfg(windows)]
+use app_core::defender_management::DefenderManagementProvider;
+#[cfg(windows)]
+use app_core::defender_scan::DefenderScanner;
 use app_core::defender_management::{
     DefenderManagementCommand, DefenderManagementRequest, DefenderManagementResult,
 };

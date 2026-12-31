@@ -1,4 +1,6 @@
-use crate::{loading, material_card, menu_bar_settings, monitoring, UnifiedApp};
+#[cfg(target_os = "macos")]
+use crate::menu_bar_settings;
+use crate::{loading, material_card, monitoring, UnifiedApp};
 use eframe::egui;
 
 fn format_uptime(language: crate::language::Language, seconds: u64) -> String {

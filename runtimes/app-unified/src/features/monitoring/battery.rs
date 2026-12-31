@@ -305,7 +305,7 @@ fn sample_windows() -> Option<BatteryStatus> {
     use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 
     let mut status = SYSTEM_POWER_STATUS::default();
-    if unsafe { GetSystemPowerStatus(&mut status) } == 0 || status.BatteryFlag & 0x80 != 0 {
+    if !unsafe { GetSystemPowerStatus(&mut status) }.as_bool() || status.BatteryFlag & 0x80 != 0 {
         return None;
     }
     let capacity_percent =

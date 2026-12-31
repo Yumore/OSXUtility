@@ -202,3 +202,16 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 - actionlint 1.7.12、`bash -n scripts/build-release.sh` 和差异检查通过。核对 5 个 Rust host 与独立产物名称。
 - 临时样本覆盖 Linux x86_64/AArch64 ELF 头、Windows x64 PE 头与实际 YARA-X 资源。反向架构、截断 PE、规则篡改、LFS 指针、备份、报告与用户目录样本均被拒绝。样本不作为原生编译成功的证据。
 - 各架构真实构建结果以对应提交的 [Actions 运行](https://github.com/Yumore/OSXUtility/actions/workflows/package-platforms.yml) 和独立验证 artifact 为准。启动检查仅覆盖加载主程序并返回版本。
+
+### 原生矩阵首次复跑
+
+[运行 52893748322](https://github.com/Yumore/OSXUtility/actions/runs/52893748322)，提交 `ace7c2589`。
+
+- Windows 的 LFS 预检、工具链安装与目标识别通过，编译在通知快捷方式模块中断。编译器报告未导入 `ComInterface`，并指出 `number_of_links` 使用了不稳定的标准库接口。诊断文件 ID 的四处同类错误另在本机用 Windows GNU 目标复现。
+- 两个 Linux 任务在 `secret_store.rs` 相同的两个读取点报 E0308。将清零缓冲区显式借用为切片，保留读取上限和销毁时清零行为。在本机隔离编译 Linux 分支，新增缓冲区回归测试通过。
+- Apple Silicon 已通过打包、解包验证、启动及 artifact 上传。本机 Apple Silicon 目标离线许可清单有 573 项，未生成缺件报告。
+- 本机 Intel macOS 使用默认 release 优化构建 GUI、Finder 扩展和两个打包器。严格模式打包后生成 ZIP，复核 1,130 个文件、578 项依赖许可、三个 Mach-O、plist、签名完整性和 YARA-X。主程序和助手分别返回 `OSXUtility 0.1.0 macos x86_64`。构建有 8 条主程序警告。未进行 Developer ID 签名、公证、图形界面或系统设置写入。
+- 本机另用 Go 生成两个 Linux 目标 ELF 样本，已有 Linux 调试打包器分别输出 171 个文件。逐包比对执行权限、二进制摘要和资源清单通过。
+
+- Intel macOS 原生任务最终也通过打包、验证和上传。初轮结果 2/5，三个失败任务均保留了验证日志。
+- 修复后，Mac 主机 `cargo test --offline --locked -p app-integration --lib` 22 项全部通过，包括诊断记录边界测试。macOS 的 `cargo check --offline --locked -p app-unified -p app-integration` 与 Windows GNU 的 `cargo check --offline --locked --target x86_64-pc-windows-gnu -p app-cli -p app-unified` 均通过。后者使用临时 Zig 0.14.1 C/C++ 编译器及 LLVM windres，仅验证类型与构建脚本，不证明 Windows 原生链接、资源准备或启动成功。

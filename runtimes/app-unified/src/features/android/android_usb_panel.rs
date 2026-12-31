@@ -399,7 +399,7 @@ impl AndroidUsbPanel {
                     "android_usb_signed_install_unavailable"
                 },
             ));
-            ui.small(connection_hint(language, device));
+            ui.small(connection_hint(language, &device));
             if device.vendor_id.eq_ignore_ascii_case("18D1") && device.installation_supported {
                 ui.small(crate::language::text(
                     language,

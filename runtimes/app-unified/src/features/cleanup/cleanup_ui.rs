@@ -830,7 +830,8 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::JustCleanCDrive => {}
             #[cfg(windows)]
-            CleanupTab::CcleanerRuleEstimate => {}
+            // Both panels render their own controls below the common toolbar.
+            CleanupTab::CcleanerRuleEstimate | CleanupTab::CcleanerRuleExecution => {}
             #[cfg(windows)]
             CleanupTab::CcleanerRuleManager => {}
             #[cfg(windows)]
@@ -1073,7 +1074,7 @@ impl UnifiedApp {
                     self.record_automation_action(&action, &target, &detail);
                 }
                 if let Some(
-                    ccleaner_cache_migration_panel::CcleanerCachePanelAction::PrepareSoftlink {
+                    crate::ccleaner_cache_migration_panel::CcleanerCachePanelAction::PrepareSoftlink {
                         source_path,
                         destination_parent,
                         is_directory,

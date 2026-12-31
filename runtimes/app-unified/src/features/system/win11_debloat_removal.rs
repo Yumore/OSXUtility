@@ -28,6 +28,7 @@ pub(super) fn render_controls(
     let running = panel.app_removal.running;
     let scope = selection
         .as_ref()
+        .ok()
         .map(|(_, _, scope)| *scope)
         .or_else(|| {
             panel

@@ -144,7 +144,7 @@ fn read_ticks() -> Option<CpuTicks> {
     let mut idle = FILETIME::default();
     let mut kernel = FILETIME::default();
     let mut user = FILETIME::default();
-    if unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) } == 0 {
+    if !unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.as_bool() {
         return None;
     }
     let idle = filetime_ticks(idle);

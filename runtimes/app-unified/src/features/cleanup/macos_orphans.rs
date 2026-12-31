@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 use crate::app_group_ownership::{self, OwnershipIndex};
 use std::collections::BTreeSet;
 use std::fs;

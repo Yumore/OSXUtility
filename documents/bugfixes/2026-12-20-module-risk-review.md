@@ -229,3 +229,9 @@ GitHub 工作流矩阵目前只构建 Intel macOS、x86_64 Linux 和 x86_64 Wind
 ### R13 · 平台与架构验证
 
 新增 Apple Silicon 和 Linux AArch64，连同原三项共五个原生任务。编译前检查 Rust host，归档后检查实际程序、资源、清单与启动结果。见[构建矩阵与验证边界](2026-12-20-github-actions-platform-packaging.md)。Windows 保持现有 x64 GNU 发行目标。普通打包不使用正式签名凭据，不执行设备写入。
+
+### R13 原生编译阻断跟进
+
+首次五目标任务确认 Windows 的 LFS 步骤成功。Linux 在读取受保护缓冲区时类型不匹配，Windows 在检查快捷方式硬链接数和转换 COM 接口时编译失败。同步核对了 Windows 诊断文件的标识比较。改用稳定的 Win32 句柄信息，保留拒绝重解析点、多链接快捷方式及文件替换的要求。Linux 显式传递字节切片并回归测试读取上限。Windows 失败摘要使用 UTF-8 输出，避免打印非 ASCII 消息时丢失诊断。
+
+交叉检查进一步定位到扫描工作区重复借用与 Windows GUI 错误。修正清理面板可见性、历史事件语言、工具栏分支、Win11 目录选择、Defender trait 引用、USB 借用和 Win32 BOOL 读取。菜单栏与应用组导入限定 macOS，跨平台包管理入口统一查询仓库安装状态，macOS 继续按实际任务互斥。未更改扫描、清理或安装的执行策略。

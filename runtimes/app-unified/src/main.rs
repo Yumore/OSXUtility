@@ -3003,6 +3003,17 @@ impl UnifiedApp {
         self.pending_scan = Some(receiver);
     }
 
+    fn repo_store_install_busy(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.pending_repo_store_install.is_some()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
     fn homebrew_cask_update_busy(&self) -> bool {
         #[cfg(target_os = "macos")]
         {
@@ -4870,7 +4881,7 @@ impl UnifiedApp {
 
     fn start_brew_operation(&mut self, operation: BrewOperation) {
         if self.pending_brew.is_some()
-            || self.pending_repo_store_install.is_some()
+            || self.repo_store_install_busy()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
@@ -4905,7 +4916,7 @@ impl UnifiedApp {
 
     fn start_brew_batch(&mut self, plan: BatchUpgrade) {
         if self.pending_brew.is_some()
-            || self.pending_repo_store_install.is_some()
+            || self.repo_store_install_busy()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
@@ -4935,7 +4946,7 @@ impl UnifiedApp {
 
     fn start_brew_uninstall(&mut self, plan: BatchUninstall) {
         if self.pending_brew.is_some()
-            || self.pending_repo_store_install.is_some()
+            || self.repo_store_install_busy()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
@@ -5003,7 +5014,7 @@ impl UnifiedApp {
 
     fn start_brew_update(&mut self) {
         if self.pending_brew.is_some()
-            || self.pending_repo_store_install.is_some()
+            || self.repo_store_install_busy()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
@@ -5092,7 +5103,7 @@ impl UnifiedApp {
     }
 
     fn start_mas_operation(&mut self, operation: app_store::MasOperation) {
-        if self.pending_repo_store_install.is_some()
+        if self.repo_store_install_busy()
             || self.pending_mas.is_some()
             || self.pending_mas_operation.is_some()
         {
@@ -5353,7 +5364,7 @@ impl UnifiedApp {
     }
 
     fn start_port_operation(&mut self, operation: PortOperation) {
-        if self.pending_repo_store_install.is_some()
+        if self.repo_store_install_busy()
             || self.pending_operation.is_some()
             || self.pending_ports.is_some()
             || self.pending_port_batch.is_some()
@@ -5374,7 +5385,7 @@ impl UnifiedApp {
 
     fn start_port_install_queue(&mut self) {
         if self.install_queue.is_empty()
-            || self.pending_repo_store_install.is_some()
+            || self.repo_store_install_busy()
             || self.pending_operation.is_some()
             || self.pending_ports.is_some()
             || self.pending_port_batch.is_some()
@@ -5394,7 +5405,7 @@ impl UnifiedApp {
     }
 
     fn start_port_batch(&mut self, plan: PortBatchUpgrade) {
-        if self.pending_repo_store_install.is_some()
+        if self.repo_store_install_busy()
             || self.pending_operation.is_some()
             || self.pending_ports.is_some()
             || self.pending_port_batch.is_some()
@@ -5414,7 +5425,7 @@ impl UnifiedApp {
     }
 
     fn start_port_selfupdate(&mut self) {
-        if self.pending_repo_store_install.is_some()
+        if self.repo_store_install_busy()
             || self.pending_ports.is_some()
             || self.pending_operation.is_some()
             || self.pending_port_batch.is_some()
@@ -5467,7 +5478,7 @@ impl UnifiedApp {
             return;
         };
         if self.pending_port_source.is_some()
-            || self.pending_repo_store_install.is_some()
+            || self.repo_store_install_busy()
             || self.pending_port_source_apply.is_some()
             || self.pending_ports.is_some()
             || self.pending_operation.is_some()
@@ -6011,8 +6022,9 @@ impl UnifiedApp {
         {
             self.ccleaner_cache_migration_panel
                 .poll(context, self.preferences.language);
-            for (action, target, detail) in
-                self.ccleaner_cache_migration_panel.take_history_events()
+            for (action, target, detail) in self
+                .ccleaner_cache_migration_panel
+                .take_history_events(self.preferences.language)
             {
                 self.record_automation_action(&action, &target, &detail);
             }

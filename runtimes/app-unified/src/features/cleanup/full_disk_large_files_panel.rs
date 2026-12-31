@@ -14,7 +14,7 @@ const DIRECTORY_LIMIT_CONFIGURATION_ERROR: &str =
     "扫描目录数量超过安全上限（4096），本次扫描结果已丢弃。";
 const SCAN_ERRORS_OMITTED_MARKER: &str = "更多扫描错误因数量上限而省略。";
 
-pub(super) struct FullDiskLargeFilesPanel {
+pub(crate) struct FullDiskLargeFilesPanel {
     scanner: Arc<WindowsLargeFileScanner>,
     roots: Vec<String>,
     selected_roots: BTreeSet<String>,
@@ -79,11 +79,11 @@ impl Default for FullDiskLargeFilesPanel {
 }
 
 impl FullDiskLargeFilesPanel {
-    pub(super) fn is_busy(&self) -> bool {
+    pub(crate) fn is_busy(&self) -> bool {
         self.pending_scan.is_some() || self.pending_action.is_some() || self.confirmation_open
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
+    pub(crate) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         if let Some(receiver) = &self.pending_disk_profile {
             match receiver.try_recv() {
                 Ok(summary) => {
@@ -309,7 +309,7 @@ impl FullDiskLargeFilesPanel {
         self.show_confirmation(ui.ctx(), language, activity_tasks, host_busy);
     }
 
-    pub(super) fn take_history_events(&mut self) -> Vec<(String, String, String)> {
+    pub(crate) fn take_history_events(&mut self) -> Vec<(String, String, String)> {
         std::mem::take(&mut self.history_events)
     }
 

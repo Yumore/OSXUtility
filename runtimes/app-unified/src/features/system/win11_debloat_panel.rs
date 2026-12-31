@@ -1925,6 +1925,9 @@ impl Win11DebloatPanel {
             ui.text_edit_singleline(&mut self.app_search);
         });
         let query = self.app_search.clone();
+        let Some(resources) = &self.resources else {
+            return;
+        };
         let searched = search_win11_debloat_app_indices(&resources.apps, &query);
         #[cfg(windows)]
         let visible = if self.installed_apps.enabled {

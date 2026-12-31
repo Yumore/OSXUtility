@@ -1,13 +1,17 @@
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::ptr;
 
-use windows::core::{Error, PCWSTR, PWSTR};
-use windows::Win32::Foundation::BOOL;
+use windows::core::{ComInterface, Error, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{BOOL, HANDLE};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
-use windows::Win32::Storage::FileSystem::MoveFileW;
+use windows::Win32::Storage::FileSystem::{
+    GetFileInformationByHandle, MoveFileW, BY_HANDLE_FILE_INFORMATION,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+};
 use windows::Win32::System::Com::StructuredStorage::{
     PropVariantClear, PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
 };
@@ -54,6 +58,19 @@ pub fn ensure_windows_notification_identity() -> Result<(), String> {
     }
 }
 
+fn is_single_link_shortcut(shortcut: &Path) -> std::io::Result<bool> {
+    let file = fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES.0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(shortcut)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    let handle = HANDLE(file.as_raw_handle() as isize);
+    if !unsafe { GetFileInformationByHandle(handle, &mut info) }.as_bool() {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(info.nNumberOfLinks == 1 && info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+}
+
 fn update_existing_shortcut(shortcut: &Path, executable: &Path) -> Result<(), String> {
     let metadata = fs::symlink_metadata(shortcut)
         .map_err(|error| format!("Could not inspect the existing shortcut: {error}"))?;
@@ -64,7 +81,10 @@ fn update_existing_shortcut(shortcut: &Path, executable: &Path) -> Result<(), St
             "The OSXUtility Start Menu shortcut is a reparse point; it was left unchanged.".into(),
         );
     }
-    if !metadata.is_file() || metadata.number_of_links() > 1 {
+    if !metadata.is_file()
+        || !is_single_link_shortcut(shortcut)
+            .map_err(|error| format!("Could not verify the shortcut link count: {error}"))?
+    {
         return Err("The OSXUtility Start Menu path is not a single-link file.".into());
     }
 

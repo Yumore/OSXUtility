@@ -509,7 +509,7 @@ mod linux {
         let mut overflow = false;
         loop {
             let count = stream
-                .read(&mut buffer)
+                .read(&mut buffer[..])
                 .map_err(|_| PosixSecretStoreError::BackendUnavailable)?;
             if count == 0 {
                 break;
@@ -526,7 +526,7 @@ mod linux {
         let mut total = 0usize;
         loop {
             let count = stream
-                .read(&mut buffer)
+                .read(&mut buffer[..])
                 .map_err(|_| PosixSecretStoreError::BackendUnavailable)?;
             if count == 0 {
                 break;
@@ -567,5 +567,17 @@ mod linux {
             b'A'..=b'F' => Ok(value - b'A' + 10),
             _ => Err(PosixSecretStoreError::InvalidStoredSecret),
         }
+    }
+
+    #[test]
+    fn drain_captures_only_the_limit_but_consumes_the_entire_stream() {
+        let sample = vec![42; 4097];
+        let mut stream = sample.as_slice();
+        let (bytes, overflow) = drain_output(&mut stream, 4096).unwrap();
+        assert_eq!(&bytes[..], &sample[..4096]);
+        assert!(overflow && stream.is_empty());
+        assert!(!drain_output(&sample[..], sample.len()).unwrap().1);
+        assert!(!drain_stderr(&b""[..]).unwrap());
+        assert!(drain_stderr(&sample[..]).unwrap());
     }
 }

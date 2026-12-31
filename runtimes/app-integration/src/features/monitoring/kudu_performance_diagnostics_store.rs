@@ -636,21 +636,38 @@ fn ensure_directory_no_reparse(path: &Path) -> Result<(), String> {
 }
 
 fn read_regular_record(path: &Path) -> Result<Vec<u8>, String> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    configure_no_follow(&mut options);
+    // Keep the first Windows handle alive so its file ID cannot be reused on replacement.
+    #[cfg(windows)]
+    let original = options
+        .open(path)
+        .map_err(|error| io_error("open diagnostic record for inspection", error))?;
+    #[cfg(windows)]
+    let before = original
+        .metadata()
+        .map_err(|error| io_error("inspect diagnostic record", error))?;
+    #[cfg(not(windows))]
     let before =
         fs::symlink_metadata(path).map_err(|error| io_error("inspect diagnostic record", error))?;
     if !is_regular_non_reparse(&before) || before.len() > DIAGNOSTIC_RECORD_MAX_BYTES as u64 {
         return Err("Invalid diagnostic recording file.".to_owned());
     }
-    let mut options = OpenOptions::new();
-    options.read(true);
-    configure_no_follow(&mut options);
     let file = options
         .open(path)
         .map_err(|error| io_error("open diagnostic record", error))?;
     let opened = file
         .metadata()
         .map_err(|error| io_error("inspect opened diagnostic record", error))?;
-    if !is_regular_non_reparse(&opened) || !same_file_identity(&before, &opened) {
+    if !is_regular_non_reparse(&opened) || opened.len() > DIAGNOSTIC_RECORD_MAX_BYTES as u64 {
+        return Err("Invalid opened diagnostic recording file.".to_owned());
+    }
+    #[cfg(windows)]
+    let unchanged = record_file_id(&original)? == record_file_id(&file)?;
+    #[cfg(not(windows))]
+    let unchanged = same_file_identity(&before, &opened);
+    if !unchanged {
         return Err("Diagnostic recording changed while opening.".to_owned());
     }
     let mut bytes = Vec::with_capacity(before.len() as usize);
@@ -753,17 +770,34 @@ fn atomic_move(source: &Path, destination: &Path, replace: bool) -> Result<(), S
     }
 }
 
+#[cfg(windows)]
+fn record_file_id(file: &fs::File) -> Result<(u32, u32, u32), String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    let handle = HANDLE(file.as_raw_handle() as isize);
+    if !unsafe { GetFileInformationByHandle(handle, &mut info) }.as_bool() {
+        return Err(io_error(
+            "query diagnostic file ID",
+            std::io::Error::last_os_error(),
+        ));
+    }
+    Ok((
+        info.dwVolumeSerialNumber,
+        info.nFileIndexHigh,
+        info.nFileIndexLow,
+    ))
+}
+
+#[cfg(not(windows))]
 fn same_file_identity(left: &fs::Metadata, right: &fs::Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         left.dev() == right.dev() && left.ino() == right.ino()
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        left.volume_serial_number() == right.volume_serial_number()
-            && left.file_index() == right.file_index()
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -789,6 +823,26 @@ fn is_regular_non_reparse(metadata: &fs::Metadata) -> bool {
 
 fn io_error(context: &str, error: std::io::Error) -> String {
     format!("{context}: {error}")
+}
+
+#[test]
+fn diagnostic_record_requires_a_regular_bounded_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let record = directory.path().join("record");
+    fs::write(&record, b"sample").unwrap();
+    assert_eq!(read_regular_record(&record).unwrap(), b"sample");
+    assert!(read_regular_record(directory.path()).is_err());
+    #[cfg(unix)]
+    {
+        let link = directory.path().join("link");
+        std::os::unix::fs::symlink(&record, &link).unwrap();
+        assert!(read_regular_record(&link).is_err());
+    }
+    fs::File::create(&record)
+        .unwrap()
+        .set_len(DIAGNOSTIC_RECORD_MAX_BYTES as u64 + 1)
+        .unwrap();
+    assert!(read_regular_record(&record).is_err());
 }
 
 fn now_millis() -> i64 {
