@@ -566,8 +566,17 @@ fn relative_path_string(root: &Path, path: &Path) -> Result<String, String> {
 #[cfg(windows)]
 fn compile_release_binaries(root: &Path) -> Result<(), String> {
     let toolchain_root = root.join("runtimes/toolchains");
-    let cargo_home = toolchain_root.join("cargo-home");
-    let rustup_home = toolchain_root.join("rustup-home");
+    let cargo_home = std::env::var_os("OSXUTILITY_CARGO_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| toolchain_root.join("cargo-home"));
+    let rustup_home = std::env::var_os("OSXUTILITY_RUSTUP_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| toolchain_root.join("rustup-home"));
+    if !cargo_home.is_absolute() || !rustup_home.is_absolute() {
+        return Err("Cargo and Rustup homes must be absolute paths".into());
+    }
     let rustup = cargo_home.join("bin/rustup.exe");
     let cargo_config = root.join("configs/.cargo/config.toml");
     let mingw_bin = std::env::var_os("OSXUTILITY_MINGW_BIN")
@@ -578,9 +587,9 @@ fn compile_release_binaries(root: &Path) -> Result<(), String> {
     }
     let gcc = mingw_bin.join("gcc.exe");
     let windres = mingw_bin.join("windres.exe");
-    for file in [&rustup, &cargo_config] {
-        ensure_regular_file(root, file)?;
-    }
+    ensure_regular_file(&cargo_home, &rustup)?;
+    ensure_no_reparse_ancestors(&rustup_home)?;
+    ensure_regular_file(root, &cargo_config)?;
     for file in [&gcc, &windres] {
         ensure_regular_file(&mingw_bin, file)?;
     }
@@ -625,7 +634,7 @@ fn compile_release_binaries(root: &Path) -> Result<(), String> {
         .env("CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER", gcc)
         .env("WINDRES", windres)
         .env("PATH", path);
-    println!("开始使用项目本地 Rust 工具链构建 GUI 与 CLI（target {TARGET_TRIPLE}）。");
+    println!("开始构建 GUI 与 CLI（target {TARGET_TRIPLE}）。");
     let status = command
         .status()
         .map_err(|error| format!("启动项目本地 Rust 构建失败：{error}"))?;

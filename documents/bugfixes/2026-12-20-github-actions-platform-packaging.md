@@ -1,4 +1,4 @@
-# 2026-12-20 GitHub Actions 多平台打包
+# 2026-12-31 GitHub Actions 多平台打包
 
 ## 问题
 
@@ -15,3 +15,7 @@
 ## 验证范围
 
 本地可检查 YAML 结构、diff 和 Windows 打包入口。Windows 构建脚本允许 CI 显式使用 runner 安装的 Cargo/Rustup 目录，同时保留本地工具链默认路径。实际 Cargo 打包需由 GitHub 原生 runner 执行。本地 macOS 主机无法证明 Windows/Linux runner 的工具链安装和 GUI 运行行为，artifact 上传和用户界面运行也不由静态检查覆盖。
+
+## Windows 输入与校验（2026-12-31）
+
+在仓库根目录使用 Python 3.11+ 运行 `python scripts/release/verify_windows_lfs.py --pull` 可按 HEAD 拉取并检查发行运行时。省略 `--pull` 仅核对本地内容。构建器读取 MSYS2 安装输出和实际 Rustup 位置，发行工具二次构建继承相同路径。上传前将 ZIP 哈希和文件名与 .sha256 内容逐字比对。

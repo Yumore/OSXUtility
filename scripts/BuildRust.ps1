@@ -22,6 +22,9 @@ $env:RUSTUP_HOME = if ([string]::IsNullOrWhiteSpace($env:OSXUTILITY_RUSTUP_HOME)
 } else {
     [IO.Path]::GetFullPath($env:OSXUTILITY_RUSTUP_HOME)
 }
+$env:OSXUTILITY_CARGO_HOME = $env:CARGO_HOME
+$env:OSXUTILITY_RUSTUP_HOME = $env:RUSTUP_HOME
+$env:CARGO_TARGET_DIR = Join-Path $repoRoot 'outputs\cargo-target'
 $cargoConfig = Join-Path $repoRoot 'configs\.cargo\config.toml'
 $mingwBin = Join-Path $toolchainRoot 'mingw\mingw64\bin'
 if (-not [string]::IsNullOrWhiteSpace($MinGWBinDirectory)) {

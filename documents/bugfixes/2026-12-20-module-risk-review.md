@@ -1,4 +1,4 @@
-# OSXUtility 模块遗漏与风险复核（2026-12-20）
+# OSXUtility 模块遗漏与风险复核（2026-12-31）
 
 前四节保留初查基线 `main` / `c5b17ddd3` 的发现和当时行号。当前修复结果见文末 [R1–R10 修复跟踪](#修复跟踪2026-12-20)。配套阅读[工程业务逻辑总览](../demands/2026-12-13-工程业务逻辑总览.md)，其中有调用图、平台路由和数据所有者。
 
@@ -211,3 +211,11 @@ GitHub 工作流矩阵目前只构建 Intel macOS、x86_64 Linux 和 x86_64 Wind
 5. **稳定跨模块契约**　为 app-core 的危险操作、备份恢复、更新计划、取消和审计结果建立 contract tests，再用各平台 fake provider 和真实 runner 分层验证。每个功能应有“无权限、部分成功、取消、超时、重新打开后恢复”边界记录。
 
 本次追加只依据 tracked 文件清单、源码调用、workflow YAML 和现有验证日志做静态复核。未访问备份内容、未执行 Windows/Linux runner、未核验 GitHub Actions 历史，也未触发实际外部资源下载。R11 已由 LFS 属性和发行必需文件调用点证实为工作流缺项，R12 来源仍待内容所有者解释。
+
+## R11–R13 修复跟踪（2026-12-31）
+
+### R11 · Windows 发行输入
+
+[工作流](../../.github/workflows/package-platforms.yml)在编译前运行[定向校验](../../scripts/release/verify_windows_lfs.py)。仅拉取 Windows 暂存所复制的 ClamAV、WinGet、字体三个目录，逐文件比对 HEAD 的大小、SHA-256 和二进制标识。发行服务再检查暂存文件头，拦截残留指针。YARA-X 在准备阶段由 Rust 更新，包内使用规则库和许可文件。
+
+同时修正发行子进程切回仓库工具链、干净检出许可换行和配置白名单问题。两种换行各锁定一个内容摘要。四份多语言帮助及提示词列入清单，两个迁移来源文件仅允许存在于源码目录。复核结果见[日志](../loggers/2026-12-20-module-risk-review.md)。

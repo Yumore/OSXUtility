@@ -12,12 +12,18 @@ use app_platform_windows::sha256_file;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 const ANDROID_SOURCE_REVISION: &str = "ed1cef11e955262caef20a4a90a7c7fe933f816c";
 const ANDROID_LICENSE_SHA256: &str =
     "5ca2920d4f56954100c8f365461aba7b6c6154da49734f7b2703d9275ad49d11";
+// Git stores the reviewed CRLF license as LF in the index.
+fn matches_android_license(hash: &str) -> bool {
+    const LF_SHA256: &str = "1126322e2cc8d165adc4c792eeb195717de2bcc7b39be1ce77959d78e87ef685";
+    hash.eq_ignore_ascii_case(ANDROID_LICENSE_SHA256) || hash.eq_ignore_ascii_case(LF_SHA256)
+}
+
 const ANDROID_PLATFORM_TOOLS_SHA256: &str =
     "45f4d63113e895ebde0c90f194099a4676b6ac653bd28d54314a9e022bbc1a99";
 const ANDROID_PLATFORM_TOOLS_FILE_SHA256: [(&str, &str); 3] = [
@@ -37,7 +43,7 @@ const ANDROID_PLATFORM_TOOLS_FILE_SHA256: [(&str, &str); 3] = [
 const SHA_MANIFEST_NAME: &str = "Sha256Sums.txt";
 const MAX_RELEASE_FILES: usize = 100_000;
 const MAX_JSON_BYTES: u64 = 32 * 1024 * 1024;
-const RELEASE_CONFIG_PATHS: [&str; 14] = [
+const RELEASE_CONFIG_PATHS: [&str; 18] = [
     "configs/CleanupPolicy.json",
     "configs/MapleMono.json",
     "configs/MigrationAllowlist.json",
@@ -50,6 +56,10 @@ const RELEASE_CONFIG_PATHS: [&str; 14] = [
     "configs/android-cleanad/package-policy.json",
     "configs/android-cleanad/recipe-catalog.json",
     "configs/android-cleanad/help.md",
+    "configs/android-cleanad/help.en.md",
+    "configs/android-cleanad/help.zh-TW.md",
+    "configs/android-cleanad/prompts/android-settings-guide.en.md",
+    "configs/android-cleanad/prompts/android-settings-guide.zh-TW.md",
     "configs/android-cleanad/prompts/android-settings-guide.zh-CN.md",
     "configs/android-cleanad/UPSTREAM.md",
 ];
@@ -746,7 +756,7 @@ fn validate_android_payload(stage: &Path) -> Result<(), AppError> {
     validate_android_configuration(stage)?;
 
     let android_license = stage.join("licenses/third-party/AndroidAdCleaner-MIT.txt");
-    if !sha256_file(&android_license)?.eq_ignore_ascii_case(ANDROID_LICENSE_SHA256) {
+    if !matches_android_license(&sha256_file(&android_license)?) {
         return Err(AppError::new(
             "AndroidAdCleaner MIT 许可证与固定上游版本不匹配。",
         ));
@@ -804,7 +814,7 @@ fn validate_android_source_attribution(
     {
         return Err(AppError::new("Android 上游来源说明与固定迁移版本不匹配。"));
     }
-    if !license_hash.eq_ignore_ascii_case(ANDROID_LICENSE_SHA256) {
+    if !matches_android_license(license_hash) {
         return Err(AppError::new(
             "AndroidAdCleaner MIT 许可证与固定上游版本不匹配。",
         ));
@@ -1003,6 +1013,16 @@ fn validate_release_paths(stage: &Path) -> Result<(), AppError> {
         if !names.insert(key) || !is_allowlisted_path(&relative, &active_yara, &clam_digits) {
             return Err(AppError::new("发行暂存目录含重复或未允许的文件路径。"));
         }
+        const LFS_HEADER: &[u8] = b"version https://git-lfs.github.com/spec/";
+        let mut header = Vec::with_capacity(LFS_HEADER.len());
+        File::open(&file)
+            .and_then(|f| f.take(LFS_HEADER.len() as u64).read_to_end(&mut header))
+            .map_err(|error| io_error("读取发行文件头失败", error))?;
+        if header == LFS_HEADER {
+            return Err(AppError::new(format!(
+                "发行暂存文件仍为 Git LFS 指针：{relative}"
+            )));
+        }
     }
     Ok(())
 }
@@ -1100,7 +1120,13 @@ fn validate_release_config_tree(root: &Path) -> Result<(), AppError> {
     validate_source_path(root, &configs)?;
     for file in walk_regular_files(&configs)? {
         let relative = relative_path(&configs, &file)?;
-        if relative == ".cargo" || relative.starts_with(".cargo/") {
+        if relative == ".cargo"
+            || relative.starts_with(".cargo/")
+            || matches!(
+                relative.as_str(),
+                "AntiDefender.gitignore.source" | "AntiDefender.gitkeep.source"
+            )
+        {
             continue;
         }
         if !is_release_config_path(&format!("configs/{relative}")) {

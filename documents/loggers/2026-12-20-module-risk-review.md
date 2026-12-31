@@ -1,4 +1,4 @@
-# 模块复核验证记录（2026-12-20）
+# 模块复核验证记录（2026-12-31）
 
 源码基线 `c5b17ddd3`，主机 `x86_64-apple-darwin`，Cargo 1.99.0，rustc 1.99.1。对应[问题与验收清单](../bugfixes/2026-12-20-module-risk-review.md)。
 
@@ -182,3 +182,11 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 - 当前平台工作流只有 macOS Intel、Linux x86_64、Windows x86_64。Apple Silicon、Linux AArch64、平台安装后行为、签名/公证和 Android 真机操作没有新的运行证据。
 
 本次复核是静态盘点和文档更新。未修改运行代码，未触发构建、测试、外部资源准备或第三方发布。
+
+## 2026-12-31 逐项修复复核
+
+### R11
+
+- [修复前运行](https://github.com/Yumore/OSXUtility/actions/runs/52870538719)的 Windows、macOS、Linux 打包步骤分别退出 1、101、1。公开注解显示 macOS 有未使用函数警告，完整日志请求返回 403，无法确认唯一根因。
+- 本机运行 `python3 scripts/release/verify_windows_lfs.py --pull`，按 HEAD 复核 ClamAV 26、WinGet 7、字体 16，共 49 个对象。现有工作区含本地 LFS 缓存。临时文件模拟指针、等长摘要错误及空文件，均被拒绝。
+- 比对 Git 索引和工作区 AndroidAdCleaner 许可，仅换行不同，两个版本的固定 SHA-256 均匹配。对照 21 个受控配置文件，18 个属于发行清单，另 3 个为 Cargo 配置和源码存档。actionlint 1.7.12、两个 Rust 文件的 rustfmt 与差异检查通过。当前主机为 Intel macOS，未在本机执行 Windows FinalizeRelease。

@@ -37,9 +37,15 @@ jobs:
     steps:
       - name: Keep repository line endings stable on Windows
         if: runner.os == 'Windows'
-        run: git config --global core.autocrlf input
+        run: |
+          git config --global core.autocrlf input
+          git config --global core.longpaths true
 
       - uses: actions/checkout@v6
+
+      - name: Fetch and verify Windows release resources
+        if: runner.os == 'Windows'
+        run: python scripts/release/verify_windows_lfs.py --pull
 
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
@@ -59,6 +65,7 @@ jobs:
 
       - name: Install Windows GNU linker
         if: runner.os == 'Windows'
+        id: msys
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -68,6 +75,7 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           toolchain: ${{ runner.os == 'Windows' && 'stable-x86_64-pc-windows-gnu' || 'stable' }}
+          build-warnings: ""
           cache: true
 
       - name: Package macOS application
@@ -89,10 +97,13 @@ jobs:
       - name: Build and package Windows application
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}
         run: |
-          $mingwBin = 'C:\msys64\ucrt64\bin'
-          $env:OSXUTILITY_CARGO_HOME = Join-Path $env:USERPROFILE '.cargo'
-          $env:OSXUTILITY_RUSTUP_HOME = Join-Path $env:USERPROFILE '.rustup'
+          $mingwBin = Join-Path $env:MSYS2_ROOT 'ucrt64\bin'
+          $env:OSXUTILITY_CARGO_HOME = Split-Path (Split-Path (Get-Command rustup.exe).Source)
+          $env:OSXUTILITY_RUSTUP_HOME = rustup show home
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve rustup home.' }
           & (Join-Path $PWD 'scripts\BuildRust.ps1') -Action FinalizeRelease -MinGWBinDirectory $mingwBin
 
       - name: Validate packaged files on macOS and Linux
@@ -117,7 +128,11 @@ jobs:
           if ($package.Length -le 0) { throw 'Windows package is empty.' }
           $sidecar = Get-Item ($package.FullName + '.sha256')
           if ($sidecar.Length -le 0) { throw 'Windows release SHA-256 sidecar is missing or empty.' }
-          Get-FileHash -Algorithm SHA256 $package.FullName | Format-List
+          $hash = (Get-FileHash -Algorithm SHA256 $package.FullName).Hash
+          if ((Get-Content $sidecar.FullName -Raw).Trim() -cne "$hash  $($package.Name)") {
+            throw 'Windows ZIP does not match its SHA-256 sidecar.'
+          }
+          Write-Host "$hash  $($package.Name)"
 
       - uses: actions/upload-artifact@v4
         with:
