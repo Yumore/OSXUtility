@@ -972,7 +972,15 @@ fn validate_yara_payload(stage: &Path) -> Result<String, AppError> {
     {
         return Err(AppError::new("YARA-X 活动规则清单无效。"));
     }
-    ensure_mit_license(&version_root.join("LICENSE"), "YARA-X 规则许可证校验失败。")?;
+    let license_path = version_root.join("LICENSE");
+    ensure_regular_nonempty(&license_path, "YARA-X 规则许可证缺失。")?;
+    let license = fs::read_to_string(&license_path)
+        .map_err(|error| io_error("读取发行包 YARA-X 规则许可证失败", error))?;
+    if !crate::yara_license::matches_upstream(&license) {
+        return Err(AppError::new(
+            "发行包 YARA-X 规则许可证与已复核的 ReversingLabs 原文不符。",
+        ));
+    }
     if !sha256_file(&version_root.join("yara-rules.yarc"))?.eq_ignore_ascii_case(compiled_hash) {
         return Err(AppError::new("YARA-X 编译规则库 SHA-256 校验失败。"));
     }

@@ -82,6 +82,9 @@ mod release_archive;
 #[cfg(windows)]
 #[path = "features/release/release_package.rs"]
 mod release_package;
+#[cfg(any(windows, test))]
+#[path = "features/release/yara_license.rs"]
+mod yara_license;
 #[cfg(windows)]
 #[path = "features/updates/software_update.rs"]
 mod software_update;

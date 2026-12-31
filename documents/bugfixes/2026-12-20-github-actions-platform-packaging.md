@@ -38,3 +38,7 @@
 ## Windows 发行链接复核（2026-12-31）
 
 标准 FinalizeRelease 一次构建 GUI、CLI 和发行工具，确保 Cargo 特性和输出目录一致。发行工具继续执行原有的输入检查、Cargo 增量构建、事务部署、外部资源准备与校验。仅验证和单独 BuildMain 保留原工具入口。二次调用仅在当前目录规范化后匹配仓库根目录时复用该路径，配置与目标目录使用仓库相对路径，避免将 Windows 扩展路径直接传给 GNU 工具。失败摘要保留链接器诊断和最后几行输出，过滤 URL。
+
+## Windows YARA-X 规则许可
+
+[ReversingLabs 上游 LICENSE](https://github.com/ReversingLabs/reversinglabs-yara-rules/blob/e0a0be54aa1e11ccfd6854e4f19e9476f328fd84/LICENSE) 从版权声明开始，没有独立的 MIT License 标题。Windows 发行校验按已复核原文的 SHA-256 对照完整文件，兼容 CRLF 和末尾换行。校验不改写原始文件，Win11Debloat 仍使用原有规则。上游如变更版权或许可正文，先核对版本、条款及随包文件，再更新固定摘要。

@@ -221,3 +221,9 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 [运行 52901015391](https://github.com/Yumore/OSXUtility/actions/runs/52901015391) 中两个 Linux 架构与 Apple Silicon 完成打包和启动。Windows 通过第一阶段编译，发行工具调用第二次 Cargo 时，`getrandom` 构建脚本和 `bytemuck_derive` 的链接器返回 1。公开注解没有 ld 的详细原因，无法断言路径是唯一根因。
 
 改动后用 `cargo --config configs/.cargo/config.toml check --offline --locked --target x86_64-pc-windows-gnu` 核对 GUI、CLI 和编排器全部二进制，使用隔离输出目录。编排器本机测试 1 项通过，actionlint、rustfmt、Git 差异检查通过。
+
+### Windows 规则库随包许可
+
+[运行 52904103344](https://github.com/Yumore/OSXUtility/actions/runs/52904103344) 的 macOS 和 Linux 四项均成功。Windows 已通过编译和链接，在 YARA-X 规则许可检查失败。核对上游提交 `e0a0be54aa1e11ccfd6854e4f19e9476f328fd84`、上游 master 和本地活动库的 LICENSE，三者字节一致。SHA-256 为 `8ac378a5a6716e1aef984c2ea50cbeb28d9a2f0a871846875245f71a02d023fc`。
+
+修复后 `app-integration` 库测试 23 项通过，覆盖完整原文、CRLF、只有标题和缺失各关键条款的样本。使用 Windows 项目 Cargo 配置交叉检查 GUI、CLI、发行工具和编排器全部二进制通过。
