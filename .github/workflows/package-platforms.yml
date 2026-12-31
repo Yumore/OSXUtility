@@ -27,7 +27,7 @@ jobs:
             artifact: osxutility-macos
             package: dist/OSXUtility-macos.zip
           - platform: macos-arm64
-            runner: macos-15
+            runner: macos-26
             target: aarch64-apple-darwin
             artifact: osxutility-macos-arm64
             package: dist/OSXUtility-macos-arm64.zip

@@ -25,7 +25,7 @@
 | 平台 | runner | Rust host |
 | --- | --- | --- |
 | macOS Intel | macos-15-intel | x86_64-apple-darwin |
-| macOS Apple Silicon | macos-15 | aarch64-apple-darwin |
+| macOS Apple Silicon | macos-26 | aarch64-apple-darwin |
 | Linux x64 | ubuntu-24.04 | x86_64-unknown-linux-gnu |
 | Linux ARM64 | ubuntu-24.04-arm | aarch64-unknown-linux-gnu |
 | Windows x64 | windows-2022 | x86_64-pc-windows-gnu |
@@ -95,3 +95,7 @@
 ### macOS 窗口焦点同步（2026-12-31）
 
 本机重复启动时，已有可见画面的窗口偶尔尚未取得键盘焦点。端到端模式在等待期间对应用自身可见且能接收键盘输入的窗口请求激活，等 AppKit 返回键盘焦点窗口后再投递事件。普通启动和渲染冒烟不启用该逻辑。
+
+### Apple Silicon 调度（2026-12-31）
+
+[第一次](https://github.com/Yumore/OSXUtility/actions/runs/52942796061/job/163912930131)和[第二次](https://github.com/Yumore/OSXUtility/actions/runs/52946749746/job/163926118819)的 Apple Silicon 作业均在未获取 `macos-15` 托管 runner 后被取消。仅将此项切换为 [GitHub 列出的 macos-26 ARM64 runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。原生 Rust host、Mach-O 架构、应用包、GUI 及输入验证要求不变。Intel 仍使用 macos-15-intel。

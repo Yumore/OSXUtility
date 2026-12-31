@@ -256,3 +256,7 @@ macOS 上提取实际归档检查函数，使用本项目 app-core 编译隔离�
 [运行 52942796061](https://github.com/Yumore/OSXUtility/actions/runs/52942796061) 的两份 Linux 验证记录均为 XTest 19 次释放、3 次退格及独立文件核验通过。Windows 在 EmptyFolders 等待超时，第二次释放已收到，未确认点击。Apple Silicon 任务在未分配到 hosted runner 后被取消，未执行应用。Windows 调整后在临时工程重新检查 GNU 输入模块类型，继续通过原生任务验证。
 
 Intel macOS 首轮原生任务通过，验证记录包含 AppKit 19 次释放、3 次退格。另在本机重复运行时发现启动阶段可能没有焦点窗口。增加焦点等待后，使用新编译的 dev 主程序重新严格打包和解包，渲染与交互通过。对同一应用再运行三次独立交互，每次都通过完整步骤和随机样本检查。
+
+### Apple Silicon 调度复核（2026-12-31）
+
+检查运行 `52942796061` 和 `52946749746` 的 ARM64 macOS 任务，均在运行任何步骤前被取消。两份 GitHub 检查注释均为 `The job was not acquired by Runner of type hosted even after multiple attempts`。对照官方架构表更换 ARM64 镜像，核对矩阵仍为五项，目标和产物名称保持一致。
