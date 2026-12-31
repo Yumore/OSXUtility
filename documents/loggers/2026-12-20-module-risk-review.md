@@ -244,3 +244,9 @@ macOS 上提取实际归档检查函数，使用本项目 app-core 编译隔离�
 
 - [x64](https://github.com/Yumore/OSXUtility/actions/runs/52931138051/job/163873983406) 和 [ARM64](https://github.com/Yumore/OSXUtility/actions/runs/52931138051/job/163873983250) 的验证 artifact 摘要与 GitHub API 一致，两份 GUI 日志均指向 `xkbcommon-dl-0.4.2/src/x11.rs:59`。核对 crate 下载摘要与 Cargo.lock 后确认其加载的两个文件名。
 - 补齐运行库与预检后，用两份失败日志分别回放 GUI 摘要和缺少 GUI 日志时的构建摘要，两条路径都按预期工作。actionlint 与本机 `cargo check --locked --offline -j 6 -p app-linux-packager` 通过。实际 X11 加载和窗口渲染由新提交的两个 Linux 任务复核。
+
+## 包内原生输入与端到端验证（2026-12-31）
+
+- 以 `ef971235f` 为基线。复核原有渲染冒烟仍过滤交互事件，新模式由原生窗口接收鼠标和键盘事件。观察器只读取得控件位置和状态，未调用扫描、压缩、解压等业务方法。普通模式不启用输入驱动。
+- Intel macOS 离线编译 dev 主程序成功，保留 8 条未使用函数警告。使用严格打包器与已有 release Finder 扩展生成临时 ZIP，重新解包通过签名完整性、架构、资源、版本、五帧渲染及独立 AppKit 交互流程。收到 19 次鼠标释放及 3 次退格，检查扫描目录、源文件、ZIP 和解压内容成功。
+- 验证器单测 6 组及 actionlint 1.7.12 通过。缺少取消步骤、错误后端、输入次数不符、崩溃以及源文件、归档、解压结果或扫描目录损坏均会阻断成功。临时工程分别对 Windows 输入模块做 GNU 目标类型检查、对 Linux 输入模块做本机类型检查。原生 release 验证以同提交五项 Actions 任务及各自的 `gui-e2e.log` 为准。

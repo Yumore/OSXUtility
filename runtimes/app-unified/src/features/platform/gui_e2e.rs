@@ -1,0 +1,287 @@
+//! Observe real controls and dispatch native input. The driver has read-only access to the app.
+use crate::{archives_ui::ArchiveTab, cleanup_ui::CleanupTab, Page, UnifiedApp};
+use eframe::egui;
+use std::{
+    cell::Cell,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+#[cfg(target_os = "macos")]
+#[path = "gui_e2e/macos.rs"]
+mod native;
+#[cfg(target_os = "linux")]
+#[path = "gui_e2e/linux.rs"]
+mod native;
+#[cfg(windows)]
+#[path = "gui_e2e/windows.rs"]
+mod native;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Control {
+    Cleanup,
+    EmptyFolders,
+    ScanPath,
+    Scan,
+    Hosts,
+    InspectHosts,
+    Archives,
+    CompressTab,
+    InputPath,
+    PreviewInput,
+    Create,
+    CancelCreate,
+    ConfirmCreate,
+    ExtractTab,
+    ZipPath,
+    PreviewZip,
+    Extract,
+    ConfirmExtract,
+}
+
+use Control::*;
+const FLOW: &[Control] = &[
+    Cleanup,
+    EmptyFolders,
+    ScanPath,
+    Scan,
+    Hosts,
+    InspectHosts,
+    Archives,
+    CompressTab,
+    InputPath,
+    PreviewInput,
+    Create,
+    CancelCreate,
+    Create,
+    ConfirmCreate,
+    ExtractTab,
+    ZipPath,
+    PreviewZip,
+    Extract,
+    ConfirmExtract,
+];
+
+#[derive(Clone, Copy)]
+struct Hit {
+    center: egui::Pos2,
+    clicked: bool,
+    focused: bool,
+}
+
+// Only the currently requested response on the window thread is observed.
+thread_local! {
+    static WANTED: Cell<Option<Control>> = const { Cell::new(None) };
+    static HIT: Cell<Option<Hit>> = const { Cell::new(None) };
+}
+
+pub(crate) trait Target: Sized {
+    fn e2e(self, control: Control) -> Self;
+    fn e2e_navigation(self, page: Page) -> Self {
+        match page {
+            Page::Cleanup => self.e2e(Cleanup),
+            Page::Hosts => self.e2e(Hosts),
+            Page::Archives => self.e2e(Archives),
+            _ => self,
+        }
+    }
+}
+
+impl Target for egui::Response {
+    fn e2e(self, control: Control) -> Self {
+        if WANTED.get() == Some(control) && self.enabled() {
+            let center = self.rect.center();
+            if self.interact_rect.contains(center) && self.ctx.content_rect().contains(center) {
+                HIT.set(Some(Hit {
+                    center,
+                    clicked: self.clicked_by(egui::PointerButton::Primary),
+                    focused: self.has_focus(),
+                }));
+            } else if matches!(control, Cleanup | Hosts | Archives) {
+                self.scroll_to_me(Some(egui::Align::Center));
+            }
+        }
+        self
+    }
+}
+
+impl Control {
+    fn text(self) -> Option<&'static str> {
+        match self {
+            ScanPath => Some("case"),
+            InputPath => Some("file"),
+            ZipPath => Some("file.zip"),
+            _ => None,
+        }
+    }
+
+    fn satisfied(self, app: &UnifiedApp) -> bool {
+        match self {
+            Cleanup => app.page == Page::Cleanup,
+            EmptyFolders => app.cleanup_tab == CleanupTab::EmptyFolders,
+            ScanPath => Some(app.cleanup_path.as_str()) == self.text(),
+            Scan => app.empty_folder_report.as_ref().is_some_and(|report| {
+                report.total_count == 1
+                    && report.skipped_directories == 0
+                    && report.folders == [report.root.join("empty")]
+                    && Path::new("case")
+                        .canonicalize()
+                        .is_ok_and(|p| p == report.root)
+            }),
+            Hosts => app.page == Page::Hosts,
+            InspectHosts => app
+                .hosts_integrity_report
+                .as_ref()
+                .is_some_and(|r| !r.hosts_path.is_empty()),
+            Archives => app.page == Page::Archives,
+            CompressTab => app.archive_tab == ArchiveTab::Compress,
+            InputPath => Some(app.compression_path.as_str()) == self.text(),
+            PreviewInput => app
+                .compression_preview
+                .as_ref()
+                .is_some_and(|p| p.file_count == 1 && p.total_bytes == 32),
+            Create => app.confirm_compression,
+            CancelCreate => {
+                !app.confirm_compression
+                    && app.pending_compression.is_none()
+                    && !Path::new("file.zip").exists()
+            }
+            ConfirmCreate => {
+                matches!(app.compression_notice, Some(Ok(_))) && Path::new("file.zip").is_file()
+            }
+            ExtractTab => app.archive_tab == ArchiveTab::Extract,
+            ZipPath => Some(app.archive_path.as_str()) == self.text(),
+            PreviewZip => app
+                .archive_preview
+                .as_ref()
+                .is_some_and(|p| p.entries == ["file"] && p.declared_bytes == 32),
+            Extract => app.confirm_archive_extract,
+            ConfirmExtract => matches!(app.archive_notice, Some(Ok(_))),
+        }
+    }
+}
+
+pub(super) struct Driver {
+    index: usize,
+    started: Option<Instant>,
+    center: Option<egui::Pos2>,
+    stable: u8,
+    sent: bool,
+    clicked: bool,
+    releases: usize,
+    backspaces: usize,
+}
+
+impl Driver {
+    pub(super) fn new() -> Self {
+        WANTED.set(Some(FLOW[0]));
+        Self {
+            index: 0,
+            started: None,
+            center: None,
+            stable: 0,
+            sent: false,
+            clicked: false,
+            releases: 0,
+            backspaces: 0,
+        }
+    }
+
+    pub(super) fn observe(&mut self, events: &[egui::Event]) {
+        for event in events {
+            match event {
+                egui::Event::PointerButton {
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    ..
+                } => self.releases += 1,
+                egui::Event::Key {
+                    key: egui::Key::Backspace,
+                    pressed: true,
+                    ..
+                } => self.backspaces += 1,
+                _ => {}
+            }
+        }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        app: &UnifiedApp,
+        ctx: &egui::Context,
+    ) -> Result<bool, String> {
+        ctx.request_repaint_after(Duration::from_millis(35));
+        let target = FLOW[self.index];
+        let hit = HIT.take();
+        let elapsed = self.started.get_or_insert_with(Instant::now).elapsed();
+        if elapsed > Duration::from_secs(12) {
+            return Err(format!("timeout at {target:?}, page={:?}, visible={}, sent={}, clicked={}, releases={}, backspaces={}",
+                app.page, hit.is_some(), self.sent, self.clicked, self.releases, self.backspaces));
+        }
+        if self.index == 0 && !self.sent {
+            let root =
+                std::env::var_os("OSXUTILITY_E2E_DIR").ok_or("missing isolated test directory")?;
+            let root = Path::new(&root).canonicalize().map_err(|e| e.to_string())?;
+            if Path::new(".").canonicalize().map_err(|e| e.to_string())? != root
+                || !Path::new("case/empty").is_dir()
+                || !Path::new("file").is_file()
+                || Path::new("file.zip").exists()
+            {
+                return Err("expected a fresh E2E fixture".into());
+            }
+        }
+        if !self.sent {
+            let Some(hit) = hit else { return Ok(false) };
+            if self.center != Some(hit.center) {
+                self.center = Some(hit.center);
+                self.stable = 0;
+            }
+            self.stable += 1;
+            if self.stable < 4 || elapsed < Duration::from_millis(180) {
+                return Ok(false);
+            }
+            native::click(hit.center, ctx.pixels_per_point())?;
+            self.sent = true;
+            return Ok(false);
+        }
+        if !self.clicked {
+            let Some(hit) = hit else { return Ok(false) };
+            if self.releases <= self.index
+                || !hit.clicked && !(target.text().is_some() && hit.focused)
+            {
+                return Ok(false);
+            }
+            self.clicked = true;
+            if let Some(text) = target.text() {
+                if !hit.focused {
+                    return Err(format!("{target:?} did not receive keyboard focus"));
+                }
+                native::type_text(text)?;
+                return Ok(false);
+            }
+        }
+        if !target.satisfied(app) {
+            return Ok(false);
+        }
+        println!("OSXUTILITY_E2E {target:?}");
+        self.index += 1;
+        WANTED.set(FLOW.get(self.index).copied());
+        if self.index == FLOW.len() {
+            if self.releases != FLOW.len() || self.backspaces != 3 {
+                return Err("unexpected native input counts".into());
+            }
+            println!(
+                "OSXUTILITY_E2E {} {} {}",
+                native::BACKEND,
+                self.releases,
+                self.backspaces
+            );
+            return Ok(true);
+        }
+        self.started = None;
+        self.center = None;
+        self.sent = false;
+        self.clicked = false;
+        Ok(false)
+    }
+}

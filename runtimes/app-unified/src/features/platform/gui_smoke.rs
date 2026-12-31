@@ -55,6 +55,7 @@ enum Step {
 #[derive(Default)]
 pub(super) struct Smoke {
     completed: Rc<Cell<bool>>,
+    e2e: Option<crate::gui_e2e::Driver>,
     step: Step,
     waiting_for_pixels: bool,
     fixture: Option<tempfile::TempDir>,
@@ -63,10 +64,22 @@ pub(super) struct Smoke {
 }
 
 impl Smoke {
-    pub(super) fn new(completed: Rc<Cell<bool>>) -> Self {
+    pub(super) fn new(completed: Rc<Cell<bool>>, e2e: bool) -> Self {
         Self {
             completed,
+            e2e: e2e.then(crate::gui_e2e::Driver::new),
             ..Default::default()
+        }
+    }
+
+    pub(super) fn raw_input(&mut self, input: &mut egui::RawInput) {
+        input.dropped_files.clear();
+        if let Some(driver) = &mut self.e2e {
+            driver.observe(&input.events);
+        } else {
+            input
+                .events
+                .retain(|event| matches!(event, egui::Event::Screenshot { .. }));
         }
     }
 
@@ -74,7 +87,14 @@ impl Smoke {
         if self.step == Step::Done {
             return;
         }
-        if let Err(error) = self.advance(app, ctx) {
+        if let Some(driver) = &mut self.e2e {
+            match driver.advance(app, ctx) {
+                Ok(false) => return,
+                Ok(true) => self.completed.set(true),
+                Err(error) => eprintln!("GUI E2E failed: {error}"),
+            }
+            self.step = Step::Done;
+        } else if let Err(error) = self.advance(app, ctx) {
             eprintln!("GUI smoke failed at {:?}: {error}", self.step);
             self.step = Step::Done;
         }

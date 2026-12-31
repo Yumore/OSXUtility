@@ -118,7 +118,7 @@ def validate_smoke(lines):
         digests.add(match[3])
 
 
-def smoke_gui(main, report):
+def gui_environment(main):
     env = os.environ.copy()
     if os.name == "nt" and "OSXUTILITY_TEST_MESA" in env:
         # Only the disposable extraction gets software OpenGL, after inventory and --version.
@@ -128,6 +128,11 @@ def smoke_gui(main, report):
             with required(dll).open("rb") as source, (main.parent / dll.name).open("xb") as dest:
                 shutil.copyfileobj(source, dest)
         env["GALLIUM_DRIVER"] = "llvmpipe"
+    return env
+
+
+def smoke_gui(main, report, environment):
+    env = environment.copy()
     with tempfile.TemporaryDirectory() as temp:
         env.update(TMPDIR=temp, TMP=temp, TEMP=temp)
         with (report / "gui-smoke.log").open("wb") as log:
@@ -141,6 +146,53 @@ def smoke_gui(main, report):
     validate_smoke(lines)
     for line in lines:
         print(f"GUI smoke: {line}")
+
+
+E2E_STEPS = (
+    "Cleanup EmptyFolders ScanPath Scan Hosts InspectHosts Archives CompressTab "
+    "InputPath PreviewInput Create CancelCreate Create ConfirmCreate ExtractTab "
+    "ZipPath PreviewZip Extract ConfirmExtract"
+).split()
+E2E_BACKENDS = {"macos": "AppKit", "windows": "SendInput", "linux": "XTest"}
+
+
+def validate_interactions(output, platform, root, sample):
+    events = [line.removeprefix("OSXUTILITY_E2E ") for line in output.splitlines()
+              if line.startswith("OSXUTILITY_E2E ")]
+    expected = E2E_STEPS + [f"{E2E_BACKENDS[platform]} {len(E2E_STEPS)} 3"]
+    if events != expected or "panicked at" in output or "GUI E2E failed" in output:
+        raise ValueError(f"Invalid native input or incomplete business flow: {events}")
+    empty = root / "case/empty"
+    if not empty.is_dir() or empty.is_symlink() or any(empty.iterdir()):
+        raise ValueError("Read-only scan changed its fixture")
+    if required(root / "file").read_bytes() != sample:
+        raise ValueError("Input file changed")
+    with zipfile.ZipFile(required(root / "file.zip")) as archive:
+        if archive.namelist() != ["file"] or archive.read("file") != sample:
+            raise ValueError("Unexpected ZIP contents")
+    extracted = root / "file (1)/file"
+    if extracted.parent.is_symlink() or required(extracted).read_bytes() != sample:
+        raise ValueError("Unexpected extracted file")
+
+
+def interact_gui(main, report, platform, environment):
+    log = report / "gui-e2e.log"
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp).resolve()
+        (root / "case/empty").mkdir(parents=True)
+        sample = os.urandom(32)
+        (root / "file").write_bytes(sample)
+        env = dict(environment, OSXUTILITY_E2E_DIR=str(root), TMPDIR=temp, TMP=temp, TEMP=temp)
+        with log.open("wb") as stream:
+            result = subprocess.run([main, "--internal-gui-e2e"], cwd=root, env=env,
+                                    stdout=stream, stderr=subprocess.STDOUT, timeout=120)
+        output = log.read_text(encoding="utf-8", errors="replace")
+        if result.returncode:
+            raise RuntimeError(f"GUI E2E failed ({result.returncode}): {output[-1500:]}")
+        validate_interactions(output, platform, root, sample)
+        with log.open("a", encoding="utf-8") as stream:
+            stream.write("Independent check passed: scan fixture, input, ZIP entry and extraction.\n")
+    print(f"GUI E2E passed with {E2E_BACKENDS[platform]} on {platform}")
 
 
 def verify(package, target, root, report):
@@ -168,7 +220,9 @@ def verify(package, target, root, report):
         raise ValueError(f"Unexpected startup result: {version!r}")
     print(version)
     (report / "startup.txt").write_text(version + "\n", encoding="utf-8")
-    smoke_gui(main, report)
+    environment = gui_environment(main)
+    smoke_gui(main, report, environment)
+    interact_gui(main, report, platform, environment)
 
 
 def main():

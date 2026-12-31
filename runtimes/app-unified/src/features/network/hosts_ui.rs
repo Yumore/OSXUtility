@@ -1,3 +1,4 @@
+use crate::gui_e2e::{Control, Target};
 use crate::{hosts, loading, material_card, platform, UnifiedApp};
 use eframe::egui;
 
@@ -64,6 +65,7 @@ impl UnifiedApp {
                         && !self.confirm_hosts_apply,
                     egui::Button::new(crate::language::text(language, "hosts_check_integrity")),
                 )
+                .e2e(Control::InspectHosts)
                 .clicked()
             {
                 self.start_hosts_integrity_check();

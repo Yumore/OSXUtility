@@ -506,6 +506,8 @@ use zeroize::Zeroize;
 #[path = "features/applications/update_checks.rs"]
 mod application_update_checks;
 
+#[path = "features/platform/gui_e2e.rs"]
+mod gui_e2e;
 #[path = "features/platform/gui_smoke.rs"]
 mod gui_smoke;
 #[path = "features/platform/page_router.rs"]
@@ -2556,7 +2558,11 @@ impl UnifiedApp {
             #[cfg(windows)]
             software_move_panel,
             scan_path: String::new(),
-            cleanup_path: cleanup::default_scan_path(),
+            cleanup_path: if smoke {
+                String::new()
+            } else {
+                cleanup::default_scan_path()
+            },
             duplicate_scan_roots: {
                 let path = cleanup::default_scan_path();
                 if cfg!(windows) || path.is_empty() {
@@ -8525,11 +8531,8 @@ impl UnifiedApp {
 
 impl eframe::App for UnifiedApp {
     fn raw_input_hook(&mut self, _: &egui::Context, input: &mut egui::RawInput) {
-        if self.smoke.is_some() {
-            input
-                .events
-                .retain(|event| matches!(event, egui::Event::Screenshot { .. }));
-            input.dropped_files.clear();
+        if let Some(smoke) = &mut self.smoke {
+            smoke.raw_input(input);
         }
     }
 
@@ -9405,11 +9408,12 @@ fn main() {
         let arguments = std::env::args_os().skip(2).collect::<Vec<_>>();
         std::process::exit(machunt_audit::run_cli(&arguments));
     }
-    let smoke = std::env::args_os().nth(1).as_deref()
-        == Some(std::ffi::OsStr::new("--internal-gui-smoke"));
+    let mode = std::env::args_os().nth(1);
+    let e2e = mode.as_deref() == Some(std::ffi::OsStr::new("--internal-gui-e2e"));
+    let smoke = e2e || mode.as_deref() == Some(std::ffi::OsStr::new("--internal-gui-smoke"));
     let profile = smoke.then(gui_smoke::isolated_profile);
     let completed = std::rc::Rc::new(std::cell::Cell::new(false));
-    let driver = smoke.then(|| gui_smoke::Smoke::new(completed.clone()));
+    let driver = smoke.then(|| gui_smoke::Smoke::new(completed.clone(), e2e));
     let result = run_application(driver);
     drop(profile);
     if let Err(error) = result {

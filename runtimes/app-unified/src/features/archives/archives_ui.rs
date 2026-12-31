@@ -1,3 +1,4 @@
+use crate::gui_e2e::{Control, Target};
 use crate::{archives, archives::CompressionFormat, loading, material_card, UnifiedApp};
 use eframe::egui;
 #[cfg(target_os = "macos")]
@@ -107,12 +108,14 @@ impl UnifiedApp {
                 &mut self.archive_tab,
                 ArchiveTab::Extract,
                 crate::language::text(language, "archives_tab_extract"),
-            );
+            )
+            .e2e(Control::ExtractTab);
             ui.selectable_value(
                 &mut self.archive_tab,
                 ArchiveTab::Compress,
                 crate::language::text(language, "archives_tab_compress"),
-            );
+            )
+            .e2e(Control::CompressTab);
         });
         ui.add_space(8.0);
         match self.archive_tab {
@@ -233,6 +236,7 @@ impl UnifiedApp {
                             "archives_archive_path_hint",
                         )),
                 )
+                .e2e(Control::ZipPath)
                 .changed();
         });
         if archive_path_changed {
@@ -269,6 +273,7 @@ impl UnifiedApp {
                     && !self.archive_path.trim().is_empty(),
                 egui::Button::new(crate::language::text(language, "archives_preview_archive")),
             )
+            .e2e(Control::PreviewZip)
             .clicked()
         {
             self.inspect_archive();
@@ -351,6 +356,7 @@ impl UnifiedApp {
                     "archives_extract_new_folder",
                 )),
             )
+            .e2e(Control::Extract)
             .clicked()
         {
             self.confirm_archive_extract = true;
@@ -433,6 +439,7 @@ impl UnifiedApp {
                     egui::TextEdit::singleline(&mut self.compression_path)
                         .hint_text(crate::language::text(language, "archives_input_path_hint")),
                 )
+                .e2e(Control::InputPath)
                 .changed();
             if changed {
                 reset_compression_preview(self);
@@ -486,6 +493,7 @@ impl UnifiedApp {
                         || !self.compression_path.trim().is_empty()),
                 egui::Button::new(crate::language::text(language, "archives_preview_input")),
             )
+            .e2e(Control::PreviewInput)
             .clicked()
         {
             self.inspect_compression_input();
@@ -589,6 +597,7 @@ impl UnifiedApp {
                     format.label()
                 )),
             )
+            .e2e(Control::Create)
             .clicked()
         {
             self.confirm_compression = true;
@@ -629,6 +638,7 @@ impl UnifiedApp {
                 }
                 if ui
                     .button(crate::language::text(language, "archives_extract_button"))
+                    .e2e(Control::ConfirmExtract)
                     .clicked()
                 {
                     self.extract_archive();
@@ -669,12 +679,14 @@ impl UnifiedApp {
             ui.horizontal(|ui| {
                 if ui
                     .button(crate::language::text(language, "cancel"))
+                    .e2e(Control::CancelCreate)
                     .clicked()
                 {
                     self.confirm_compression = false;
                 }
                 if ui
                     .button(crate::language::text(language, "archives_create_archive"))
+                    .e2e(Control::ConfirmCreate)
                     .clicked()
                 {
                     self.compress_input();

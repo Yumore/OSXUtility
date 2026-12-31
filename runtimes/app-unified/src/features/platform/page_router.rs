@@ -1,3 +1,5 @@
+#[cfg(not(target_os = "macos"))]
+use crate::gui_e2e::Target;
 use super::*;
 #[cfg(not(target_os = "macos"))]
 use eframe::egui::{Color32, RichText};
@@ -695,6 +697,7 @@ fn navigation_item(
             },
         )
         .inner
+        .e2e_navigation(page)
         .clicked();
     if clicked {
         let changed = *selected != page;

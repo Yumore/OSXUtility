@@ -1,3 +1,4 @@
+use crate::gui_e2e::{Control, Target};
 use crate::{loading, material_card, UnifiedApp};
 #[cfg(windows)]
 use app_core::drive_roots::DriveRootsProvider;
@@ -374,7 +375,8 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::EmptyFolders,
                 crate::language::text(self.preferences.language, "cleanup_tab_empty_folders"),
-            );
+            )
+            .e2e(Control::EmptyFolders);
             ui.add_enabled_ui(cfg!(target_os = "macos"), |ui| {
                 ui.selectable_value(
                     &mut self.cleanup_tab,
@@ -616,6 +618,7 @@ impl UnifiedApp {
                             ),
                         ),
                     )
+                    .e2e(Control::ScanPath)
                     .changed()
                 {
                     self.large_file_disk_profile = None;
@@ -802,6 +805,7 @@ impl UnifiedApp {
                             "cleanup_find_empty_folders",
                         )),
                     )
+                    .e2e(Control::Scan)
                     .clicked()
                 {
                     self.start_empty_folder_scan();

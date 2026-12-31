@@ -68,3 +68,22 @@
 ### Linux X11 初始化（2026-12-31）
 
 [首次 GUI 运行](https://github.com/Yumore/OSXUtility/actions/runs/52931138051) 的 Ubuntu x64 和 ARM64 均在创建窗口时报告 `Library libxkbcommon-x11.so could not be loaded`。锁定的 `xkbcommon-dl 0.4.2` 动态加载 X11 模块，基础 `libxkbcommon-dev` 未提供该库。两个任务都安装 `libxkbcommon-x11-0`，并在编译前加载 `libxkbcommon-x11.so.0` 检查可用性。Linux 包内 README 也标注该运行依赖。冒烟失败时，Actions 优先显示 GUI 日志末尾，缺少 GUI 日志时保留构建诊断。
+
+## 包内原生鼠标键盘端到端测试（2026-12-31）
+
+保留渲染冒烟，随后由同一验证脚本启动第二个进程 `--internal-gui-e2e`。在五个原生 runner 上，交互测试和独立文件检查全部通过后才上传应用。单个控件等待上限 12 秒，端到端进程上限 120 秒。每个任务的 `-verification` artifact 包含 `gui-e2e.log`，失败摘要优先显示该日志。
+
+| 平台 | 原生输入路径 |
+| --- | --- |
+| macOS Intel 和 Apple Silicon | 通过 AppKit 给本应用窗口投递 NSEvent，按视图翻转及屏幕缩放换算坐标。不控制其他应用的系统指针。 |
+| Windows x64 | 检查前台窗口、客户区坐标和鼠标命中窗口，通过 SetCursorPos、SendInput 移动指针、点击和敲键。 |
+| Linux x64 和 ARM64 | 在 Xvfb 独立显示器上按进程与标题定位窗口，核对焦点后用 XTEST 输入。Ubuntu 24.04 安装原版 [xdotool](https://github.com/jordansissel/xdotool)，[BSD-3-Clause](https://github.com/jordansissel/xdotool/blob/main/COPYRIGHT)，版本随任务保存至 `xdotool-version.txt`，工具不进入发行包。 |
+
+交互驱动从现有控件响应获取位置，必要时将侧栏目标滚动到可见区域。驱动只读检查业务状态，页面跳转、文本修改和任务启动全部由控件处理。三个输入框都先输入一个字符并退格，再键入相对路径。日志按顺序记录 19 个控件操作、原生输入后端、鼠标释放次数及退格次数。
+
+1. 点击清理页和空目录选项，输入扫描目录，核对唯一空目录及跳过数量。
+2. 点击 Hosts 页和完整性检查，等待只读报告。系统文件保持不变。
+3. 切换到归档压缩页，输入文件名，预览后取消创建，确认没有启动任务或生成文件。重新打开确认窗口并创建 ZIP。
+4. 切换解压页，输入 ZIP 路径，检查预览条目并确认解压。Python 在进程退出后独立读取 ZIP 和解压文件，逐字节与随机样本比较，并检查空目录及源文件。
+
+本地复现请在独立桌面会话运行现有解包验证脚本，Linux 使用工作流中的 Xvfb 启动方式。测试使用临时配置，未覆盖管理员写入、真实清理、首次引导、文件选择器、外接设备或安装卸载。

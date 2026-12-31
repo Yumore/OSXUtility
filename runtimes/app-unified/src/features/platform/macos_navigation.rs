@@ -1,3 +1,4 @@
+use crate::gui_e2e::Target;
 use crate::language::{self, Language};
 use crate::Page;
 use app_material::{palette, ThemeMode};
@@ -291,7 +292,8 @@ impl MacosNavigation {
                             ui,
                             language::text(language, link.label),
                             page == link.page,
-                        );
+                        )
+                        .e2e_navigation(link.page);
                         if reveal_page == Some(link.page) {
                             response.scroll_to_me(None);
                         }

@@ -1,13 +1,13 @@
 """Negative controls for the packaged GUI smoke gate."""
 
-import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
-from verify_desktop_package import smoke_gui, validate_smoke
+from verify_desktop_package import E2E_STEPS, smoke_gui, validate_interactions, validate_smoke
 
 
 class SmokeGateTests(unittest.TestCase):
@@ -31,9 +31,7 @@ class SmokeGateTests(unittest.TestCase):
             with self.subTest(frame=frame), self.assertRaises(ValueError):
                 validate_smoke([frame] + self.complete[1:])
 
-    @patch.dict("os.environ", {}, clear=False)
     def test_exit_and_panic_override_success_markers(self):
-        os.environ.pop("OSXUTILITY_TEST_MESA", None)
         for status, diagnostic in ((1, ""), (0, "thread 'worker' panicked at a.rs:10")):
             def run(command, **kwargs):
                 for line in self.complete:
@@ -43,8 +41,42 @@ class SmokeGateTests(unittest.TestCase):
 
             with tempfile.TemporaryDirectory() as folder, patch("subprocess.run", run):
                 with self.assertRaises(RuntimeError):
-                    smoke_gui(Path("test-app"), Path(folder))
+                    smoke_gui(Path("test-app"), Path(folder), {})
                 self.assertTrue((Path(folder) / "gui-smoke.log").is_file())
+
+
+class NativeInputTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.sample = bytes(range(32))
+        (self.root / "case/empty").mkdir(parents=True)
+        (self.root / "file (1)").mkdir()
+        (self.root / "file").write_bytes(self.sample)
+        (self.root / "file (1)/file").write_bytes(self.sample)
+        with zipfile.ZipFile(self.root / "file.zip", "w") as archive:
+            archive.writestr("file", self.sample)
+        self.trace = "\n".join(f"OSXUTILITY_E2E {step}" for step in E2E_STEPS + ["XTest 19 3"])
+
+    def test_real_flow_required(self):
+        validate_interactions(self.trace, "linux", self.root, self.sample)
+        for output in (self.trace.replace("CancelCreate", "Create"), self.trace.replace("19 3", "19 0"),
+                       self.trace.replace("XTest", "AppKit"), self.trace + "\nthread panicked at test"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                validate_interactions(output, "linux", self.root, self.sample)
+
+    def test_reject_modified_files_even_with_complete_trace(self):
+        for name in ("file", "file (1)/file", "file.zip"):
+            path = self.root / name
+            original = path.read_bytes()
+            path.write_bytes(b"wrong data")
+            with self.subTest(name=name), self.assertRaises((ValueError, zipfile.BadZipFile)):
+                validate_interactions(self.trace, "linux", self.root, self.sample)
+            path.write_bytes(original)
+        (self.root / "case/empty").rmdir()
+        with self.assertRaises(ValueError):
+            validate_interactions(self.trace, "linux", self.root, self.sample)
 
 
 if __name__ == "__main__":

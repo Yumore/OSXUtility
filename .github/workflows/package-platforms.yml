@@ -93,7 +93,7 @@ jobs:
             libxkbcommon-dev \
             libxkbcommon-x11-0 \
             libgl1-mesa-dri \
-            dbus-x11 xauth xvfb
+            dbus-x11 xauth xvfb xdotool
           # winit loads this X11 backend dynamically at window creation.
           python -c 'import ctypes; ctypes.CDLL("libxkbcommon-x11.so.0")'
 
@@ -181,12 +181,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Mesa extraction failed.' }
           "OSXUTILITY_TEST_MESA=$mesa\x64" >> $env:GITHUB_ENV
 
-      - name: Verify unpacked application, GUI rendering and core operations
+      - name: Verify packaged GUI rendering, native mouse and keyboard E2E
         timeout-minutes: 8
         shell: bash
         run: |
           launcher=()
           if [[ "$RUNNER_OS" == Linux ]]; then
+            dpkg-query -W xdotool > verification/xdotool-version.txt
             export LIBGL_ALWAYS_SOFTWARE=1
             launcher=(dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24")
           fi
@@ -200,10 +201,12 @@ jobs:
         run: |
           import re
           from pathlib import Path
-          gui = Path("verification/gui-smoke.log")
+          gui = Path("verification/gui-e2e.log")
+          if not gui.is_file():
+              gui = Path("verification/gui-smoke.log")
           if gui.is_file():
               details = gui.read_text(encoding="utf-8", errors="replace").splitlines()
-              print("::error::Packaged GUI smoke failed. See gui-smoke.log in the verification artifact.")
+              print(f"::error::Packaged GUI verification failed. See {gui.name} in the verification artifact.")
               for line in details[-10:]:
                   if line.strip() and not line.startswith("OSXUTILITY_SMOKE "):
                       print("::error::" + line[:500].replace("%", "%25"))
