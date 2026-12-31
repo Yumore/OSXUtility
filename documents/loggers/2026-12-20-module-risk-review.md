@@ -196,3 +196,9 @@ zune-inflate 0.2.54 (MIT OR Apache-2.0 OR Zlib)
 - 对照 `hosts_update.rs`、Git 引入记录及 5 份文件，逐行剔除注释并用 ipaddress 检查有效映射。每份 37 个名称，均含 GitHub 字样并使用公网地址。此统计不确认设备所有者或注释来源。
 - 移除索引后，`git ls-files runtimes/backups/hosts` 为空，5 份原文件均命中忽略规则，统一 CRLF/LF 后逐字节匹配原 Git 对象。
 - macOS 上将 Windows 专用模块的实际白名单函数、常量及新增测试临时提取后运行 `rustc --test`，1 项通过。rustfmt 检查通过。未操作系统 Hosts，未在本机运行 Windows 全量测试。
+
+## R13 复核（2026-12-31）
+
+- actionlint 1.7.12、`bash -n scripts/build-release.sh` 和差异检查通过。核对 5 个 Rust host 与独立产物名称。
+- 临时样本覆盖 Linux x86_64/AArch64 ELF 头、Windows x64 PE 头与实际 YARA-X 资源。反向架构、截断 PE、规则篡改、LFS 指针、备份、报告与用户目录样本均被拒绝。样本不作为原生编译成功的证据。
+- 各架构真实构建结果以对应提交的 [Actions 运行](https://github.com/Yumore/OSXUtility/actions/workflows/package-platforms.yml) 和独立验证 artifact 为准。启动检查仅覆盖加载主程序并返回版本。

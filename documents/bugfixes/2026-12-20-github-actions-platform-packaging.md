@@ -19,3 +19,18 @@
 ## Windows 输入与校验（2026-12-31）
 
 在仓库根目录使用 Python 3.11+ 运行 `python scripts/release/verify_windows_lfs.py --pull` 可按 HEAD 拉取并检查发行运行时。省略 `--pull` 仅核对本地内容。构建器读取 MSYS2 安装输出和实际 Rustup 位置，发行工具二次构建继承相同路径。上传前将 ZIP 哈希和文件名与 .sha256 内容逐字比对。
+
+## 原生架构与产物复核（2026-12-31）
+
+| 平台 | runner | Rust host |
+| --- | --- | --- |
+| macOS Intel | macos-15-intel | x86_64-apple-darwin |
+| macOS Apple Silicon | macos-15 | aarch64-apple-darwin |
+| Linux x64 | ubuntu-24.04 | x86_64-unknown-linux-gnu |
+| Linux ARM64 | ubuntu-24.04-arm | aarch64-unknown-linux-gnu |
+| Windows x64 | windows-2022 | x86_64-pc-windows-gnu |
+
+- main 推送、PR、手动触发均跑五项。保留原有 x64 作业和包名称，ARM 使用独立名称。CI 关闭全程序 LTO，设置 16 个代码生成单元以降低链接峰值，仍按 release 构建。仓库本地默认优化配置不变。
+- Linux runner 补充 PipeWire、Clang 和显示依赖，外层与内层 Cargo 统一使用默认源。macOS 先按目标预取离线许可收集所需依赖，禁用预览模式。
+- `scripts/release/verify_desktop_package.py` 在临时目录解包，检查 Mach-O 主程序、菜单栏助手及 Finder 扩展，或检查 ELF64、Windows GUI 与 CLI 的 PE 机器类型。逐包校验 YARA-X 摘要和必需资源，拒绝用户快照、备份和 LFS 指针。
+- 主程序新增只读 `--version` 分支，捕获进程退出状态、系统和架构。通过后才上传对应的应用包。每项的 `-verification` 独立上传已有证据，失败时可能只有部分文件。GUI 交互、安装、Developer ID、公证和 Android 设备操作仍需单独验收。

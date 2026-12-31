@@ -70,9 +70,11 @@ scripts/BuildRust.ps1 -Action FinalizeRelease
 
 | 平台 | 产物 |
 | --- | --- |
-| macOS Intel | `.app` ZIP |
-| Linux x86_64 | `.tar.gz` |
+| macOS Intel、Apple Silicon | `.app` ZIP |
+| Linux x86_64、AArch64 | `.tar.gz` |
 | Windows x86_64 | 完整发行 ZIP 及 SHA-256 文件 |
+
+每个架构使用独立 runner 和 artifact，原有 x86_64 名称保留，ARM 包名追加 `-arm64`。Windows 仅拉取发行所需的 ClamAV、WinGet 和字体 LFS 对象。工作流解包核对架构、规则库与关键资源，再调用主程序 `--version` 检查启动。对应的 `-verification` artifact 保存构建日志、文件清单、SHA-256 与启动输出。
 
 GitHub Actions 上传 artifact 不会创建 GitHub Release，也不执行 macOS 开发者签名或公证。
 

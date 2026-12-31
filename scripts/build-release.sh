@@ -62,9 +62,9 @@ case "$host_system" in
         ;;
 esac
 
-# Keep Linux builds on the CERNET sparse index and use system Git transport settings.
+# Keep the local Linux mirror. Hosted CI uses the same registry as the nested Cargo build.
 run_cargo() {
-    if [[ "$host_platform" == "linux" ]]; then
+    if [[ "$host_platform" == "linux" && "${GITHUB_ACTIONS:-}" != "true" ]]; then
         command cargo \
             --config 'source.crates-io.replace-with="cernet-mirror"' \
             --config 'source.cernet-mirror.registry="sparse+https://mirrors.cernet.edu.cn/crates.io-index/"' \
