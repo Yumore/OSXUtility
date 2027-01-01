@@ -1,5 +1,6 @@
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
+use app_core::hosts_backup::{self, Kind};
 use app_core::hosts_update::{
     parse_hosts_source, plan_hosts_update, HostsMapping, HostsUpdateOutcome, HostsUpdatePreview,
     HostsUpdateProvider, HostsUpdateStatus, MAX_HOST_ENTRIES, MAX_SOURCE_BYTES,
@@ -351,7 +352,6 @@ impl HostsUpdateProvider for WindowsHostsUpdater {
                 "Hosts 文件在预览后发生变化，请重新生成预览。",
             ));
         }
-        let original_attributes = get_file_attributes(&hosts_path)?;
         if crate::sha256_bytes(&preview.result_bytes)? != preview.result_hash {
             return Err(AppError::new("预览数据校验失败，已停止写入。"));
         }
@@ -368,84 +368,12 @@ impl HostsUpdateProvider for WindowsHostsUpdater {
         }
         check_cancelled(cancellation)?;
         let root = locate_tool_root()?;
-        let backup_dir = root.join("runtimes").join("backups").join("hosts");
-        fs::create_dir_all(&backup_dir)
-            .map_err(|error| AppError::new(format!("创建 Hosts 备份目录失败：{error}")))?;
-        let stamp = timestamp();
-        let backup_path = backup_dir.join(format!("hosts-{stamp}-{}.bak", simple_guid()));
-        fs::write(&backup_path, &original_bytes)
-            .map_err(|error| AppError::new(format!("创建 Hosts 备份失败：{error}")))?;
-        if crate::sha256_file(&backup_path)? != preview.original_hash {
-            return Err(AppError::new(
-                "Hosts 备份校验失败，已停止写入并保留备份文件。",
-            ));
-        }
-
-        let parent = hosts_path
-            .parent()
-            .ok_or_else(|| AppError::new("系统 Hosts 路径无父目录。"))?;
-        let temp_path = parent.join(format!("hosts.antidefender-{}.tmp", simple_guid()));
-        write_new_file(&temp_path, &preview.result_bytes)?;
-        if crate::sha256_bytes(
-            &fs::read(&hosts_path)
-                .map_err(|error| AppError::new(format!("重新读取系统 Hosts 文件失败：{error}")))?,
-        )? != preview.original_hash
-        {
-            let _ = fs::remove_file(&temp_path);
-            return Err(AppError::new(
-                "Hosts 文件在写入前发生变化，请重新生成预览。",
-            ));
-        }
-        if cancellation.is_cancelled() {
-            let _ = fs::remove_file(&temp_path);
-            return Err(AppError::new("Hosts 更新已取消，尚未写入系统文件。"));
-        }
-        let replace_result = replace_file(&hosts_path, &temp_path);
-        if let Err(error) = replace_result {
-            let _ = fs::remove_file(&temp_path);
-            return Err(error);
-        }
-        let verify_result = set_file_attributes(&hosts_path, original_attributes)
-            .and_then(|_| verify_file_hash(&hosts_path, &preview.result_hash));
-        if let Err(verify_error) = verify_result {
-            let rollback_path =
-                parent.join(format!("hosts.antidefender-rollback-{}.tmp", simple_guid()));
-            let rollback = write_new_file(&rollback_path, &original_bytes)
-                .and_then(|_| replace_file(&hosts_path, &rollback_path))
-                .and_then(|_| set_file_attributes(&hosts_path, original_attributes))
-                .and_then(|_| verify_file_hash(&hosts_path, &preview.original_hash));
-            let detail = match rollback {
-                Ok(()) => "原始 Hosts 内容已恢复。".to_owned(),
-                Err(error) => format!(
-                    "自动恢复失败：{error}。原始备份：{}。",
-                    backup_path.display()
-                ),
-            };
-            return Err(AppError::new(format!(
-                "写入后校验失败：{verify_error}。{detail}"
-            )));
-        }
-
-        let ipconfig = system_ipconfig_path()?;
-        let dns_result =
-            crate::run_hidden_output(Command::new(&ipconfig).arg("/flushdns"), &ipconfig);
-        let (status, message) = match dns_result {
-            Ok(output) if output.status.success() => (
-                HostsUpdateStatus::Success,
-                "Hosts 已更新，DNS 缓存已刷新。".to_owned(),
-            ),
-            Ok(output) => (
-                HostsUpdateStatus::PartialSuccess,
-                format!(
-                    "Hosts 已更新，但 DNS 缓存刷新失败（退出码 {:?}）。",
-                    output.status.code()
-                ),
-            ),
-            Err(error) => (
-                HostsUpdateStatus::PartialSuccess,
-                format!("Hosts 已更新，但无法启动 DNS 缓存刷新命令：{error}"),
-            ),
-        };
+        let (backup_path, status, message) = replace_checked(
+            &original_bytes,
+            &preview.result_bytes,
+            Kind::Update,
+            cancellation,
+        )?;
         let (status, message, report_path) =
             match write_report(&root, preview, &backup_path, status, &message) {
                 Ok(path) => (status, message, path.display().to_string()),
@@ -464,6 +392,124 @@ impl HostsUpdateProvider for WindowsHostsUpdater {
             conflict_count: preview.conflicts.len(),
         })
     }
+}
+
+pub fn hosts_backup_directory() -> Result<PathBuf, AppError> {
+    Ok(locate_tool_root()?
+        .join("runtimes")
+        .join("backups")
+        .join("hosts"))
+}
+
+pub fn hosts_system_file() -> Result<PathBuf, AppError> {
+    let path = system_hosts_path()?;
+    reject_reparse_point(&path)?;
+    Ok(path)
+}
+
+pub fn decode_hosts_backup(bytes: &[u8]) -> Result<String, AppError> {
+    Ok(decode_hosts(bytes)?.text)
+}
+
+pub fn restore_hosts_backup(
+    name: &str,
+    original: &[u8],
+    expected: &[u8],
+) -> Result<String, AppError> {
+    let bytes = hosts_backup::load(&hosts_backup_directory()?, name).map_err(AppError::new)?;
+    if bytes != expected || bytes == original || bytes.is_empty() {
+        return Err(AppError::new("备份或当前 Hosts 内容已变化，请重新预览。"));
+    }
+    decode_hosts(&bytes)?;
+    let (backup, _, message) = replace_checked(
+        original,
+        &bytes,
+        Kind::Restore,
+        &CancellationToken::default(),
+    )?;
+    Ok(format!("{message} Backup: {}", backup.display()))
+}
+
+fn replace_checked(
+    original_bytes: &[u8],
+    bytes: &[u8],
+    kind: Kind,
+    cancellation: &CancellationToken,
+) -> Result<(PathBuf, HostsUpdateStatus, String), AppError> {
+    if unsafe { !IsUserAnAdmin().as_bool() } {
+        return Err(AppError::new(
+            "写入系统 Hosts 需要管理员权限，请以管理员身份重新运行主程序。",
+        ));
+    }
+    let hosts_path = hosts_system_file()?;
+    let original_attributes = get_file_attributes(&hosts_path)?;
+    let original_hash = crate::sha256_bytes(original_bytes)?;
+    let result_hash = crate::sha256_bytes(bytes)?;
+    verify_file_hash(&hosts_path, &original_hash)?;
+    let backup_path = hosts_backup::save(&hosts_backup_directory()?, kind, original_bytes)
+        .map_err(AppError::new)?;
+    let parent = hosts_path
+        .parent()
+        .ok_or_else(|| AppError::new("系统 Hosts 路径无父目录。"))?;
+    let temp_path = parent.join(format!("hosts.antidefender-{}.tmp", simple_guid()));
+    write_new_file(&temp_path, bytes)?;
+    let prepare = || {
+        verify_file_hash(&temp_path, &result_hash)?;
+        reject_reparse_point(&hosts_path)?;
+        verify_file_hash(&hosts_path, &original_hash)?;
+        check_cancelled(cancellation)
+    };
+    if let Err(error) = prepare() {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error);
+    }
+    let replace_result = replace_file(&hosts_path, &temp_path);
+    if let Err(error) = replace_result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error);
+    }
+    let verify_result = set_file_attributes(&hosts_path, original_attributes)
+        .and_then(|_| verify_file_hash(&hosts_path, &result_hash));
+    if let Err(verify_error) = verify_result {
+        let rollback_path =
+            parent.join(format!("hosts.antidefender-rollback-{}.tmp", simple_guid()));
+        let rollback = write_new_file(&rollback_path, original_bytes)
+            .and_then(|_| replace_file(&hosts_path, &rollback_path))
+            .and_then(|_| set_file_attributes(&hosts_path, original_attributes))
+            .and_then(|_| verify_file_hash(&hosts_path, &original_hash));
+        let detail = match rollback {
+            Ok(()) => "原始 Hosts 内容已恢复。".to_owned(),
+            Err(error) => format!(
+                "自动恢复失败：{error}。原始备份：{}。",
+                backup_path.display()
+            ),
+        };
+        return Err(AppError::new(format!(
+            "写入后校验失败：{verify_error}。{detail}"
+        )));
+    }
+
+    let ipconfig = system_ipconfig_path()?;
+    let dns_result = crate::run_hidden_output(Command::new(&ipconfig).arg("/flushdns"), &ipconfig);
+    let (status, message) = match dns_result {
+        Ok(output) if output.status.success() => (
+            HostsUpdateStatus::Success,
+            "Hosts 已更新，DNS 缓存已刷新。".to_owned(),
+        ),
+        Ok(output) => (
+            HostsUpdateStatus::PartialSuccess,
+            format!(
+                "Hosts 已更新，但 DNS 缓存刷新失败（退出码 {:?}）。",
+                output.status.code()
+            ),
+        ),
+        Err(error) => (
+            HostsUpdateStatus::PartialSuccess,
+            format!("Hosts 已更新，但无法启动 DNS 缓存刷新命令：{error}"),
+        ),
+    };
+
+    Ok((backup_path, status, message))
 }
 
 struct HostsDocument {
@@ -1017,15 +1063,22 @@ fn system_hosts_path() -> Result<PathBuf, AppError> {
     if !cfg!(target_pointer_width = "64") {
         return Err(AppError::new("更新系统 Hosts 需要 64 位主程序。"));
     }
-    let root = std::env::var_os("SystemRoot")
-        .ok_or_else(|| AppError::new("无法读取 Windows SystemRoot。"))?;
-    Ok(PathBuf::from(root).join(r"System32\drivers\etc\hosts"))
+    Ok(system_directory()?.join(r"drivers\etc\hosts"))
 }
 
 fn system_ipconfig_path() -> Result<PathBuf, AppError> {
-    let root = std::env::var_os("SystemRoot")
-        .ok_or_else(|| AppError::new("无法读取 Windows SystemRoot。"))?;
-    Ok(PathBuf::from(root).join(r"System32\ipconfig.exe"))
+    Ok(system_directory()?.join("ipconfig.exe"))
+}
+
+fn system_directory() -> Result<PathBuf, AppError> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buffer = vec![0u16; 32768];
+    let n = unsafe { GetSystemDirectoryW(Some(&mut buffer)) } as usize;
+    if n == 0 || n >= buffer.len() {
+        return Err(AppError::new("无法定位 Windows 系统目录。"));
+    }
+    Ok(PathBuf::from(std::ffi::OsString::from_wide(&buffer[..n])))
 }
 
 fn reject_reparse_point(path: &Path) -> Result<(), AppError> {
@@ -1129,7 +1182,10 @@ fn locate_tool_root() -> Result<PathBuf, AppError> {
             return Ok(root.to_path_buf());
         }
     }
-    std::env::current_dir().map_err(|error| AppError::new(format!("读取当前目录失败：{error}")))
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .ok_or_else(|| AppError::new("无法定位程序目录。"))
 }
 
 fn write_report(

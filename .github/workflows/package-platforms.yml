@@ -181,7 +181,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Mesa extraction failed.' }
           "OSXUTILITY_TEST_MESA=$mesa\x64" >> $env:GITHUB_ENV
 
-      - name: Verify packaged GUI, isolated Hosts backup and restore, cleanup and ZIP E2E
+      - name: Verify packaged GUI, Hosts backup manager and manual restore, cleanup and ZIP E2E
         timeout-minutes: 8
         shell: bash
         run: |

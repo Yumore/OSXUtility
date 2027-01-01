@@ -9,8 +9,11 @@ use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::process::Command;
 
+#[path = "hosts_backups.rs"]
+pub(crate) mod backups;
 #[path = "isolated_hosts.rs"]
 mod isolated;
+use app_core::hosts_backup::{self, Kind};
 
 pub const SOURCE_URL: &str = "https://hosts.gitcdn.top/hosts.txt";
 const WRITTEN_START: &str = "# AntiDefender Hosts begin";
@@ -128,9 +131,12 @@ pub fn preview() -> Result<HostsUpdatePreview, String> {
 
 pub fn apply(preview: &HostsUpdatePreview) -> Result<String, String> {
     if let Some(root) = sandbox::root() {
-        let actual = isolated::apply(&sandbox::directory(root)?, preview)?;
-        persist_managed_block_fingerprint(&actual)?;
-        return Ok("Isolated Hosts verified".into());
+        let dir = sandbox::directory(root)?;
+        let current = read_hosts(&dir.join("hosts"))?;
+        if isolated::preview(&dir)? != *preview || hash(&current) != preview.original_hash {
+            return Err("isolated Hosts preview changed".into());
+        }
+        return commit(&current, &preview.result_bytes, Kind::Update);
     }
     #[cfg(windows)]
     {
@@ -263,8 +269,14 @@ fn read_hosts(path: &Path) -> Result<Vec<u8>, String> {
     if !metadata.is_file() || metadata.len() > MAX_SOURCE_BYTES as u64 {
         return Err("Hosts path is not a regular file of at most 1 MiB.".to_owned());
     }
-    let bytes =
-        fs::read(path).map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|file| {
+            file.take(MAX_SOURCE_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
     if bytes.len() > MAX_SOURCE_BYTES {
         return Err("Hosts file exceeds 1 MiB.".to_owned());
     }
@@ -463,10 +475,6 @@ fn create_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
-    #[cfg(target_os = "linux")]
-    let helper = platform::pkexec_executable()
-        .ok_or_else(|| "pkexec is required for Linux Hosts writes.".to_owned())?;
-
     let hosts_path = Path::new("/etc/hosts");
     if preview.hosts_path != hosts_path.to_string_lossy() {
         return Err("Hosts path changed; generate a new preview.".to_owned());
@@ -488,32 +496,44 @@ fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
     {
         return Err("Hosts preview no longer matches its source mappings.".to_owned());
     }
-    let home = std::env::var_os("HOME").ok_or_else(|| "Home directory unavailable.".to_owned())?;
-    let backup_dir = if cfg!(target_os = "macos") {
-        PathBuf::from(home).join("Library/Application Support/OSXUtility/backups/hosts")
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(home).join(".local/share"))
-            .join("osxutility/backups/hosts")
-    };
-    fs::create_dir_all(&backup_dir)
-        .map_err(|error| format!("Could not create Hosts backup directory: {error}"))?;
-    let unique = format!(
-        "{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos()
-    );
-    let backup = backup_dir.join(format!("hosts-{unique}.bak"));
-    let stage = backup_dir.join(format!(".hosts-{unique}.stage"));
-    create_private(&backup, &original)?;
-    create_private(&stage, &preview.result_bytes)?;
+    commit(&original, &preview.result_bytes, Kind::Update)
+}
+
+// Both updates and restores take a verified recovery snapshot before replacing the target.
+// Windows production uses ReplaceFileW and the native provider's attribute rollback.
+fn commit(original: &[u8], result: &[u8], kind: Kind) -> Result<String, String> {
+    let backup = hosts_backup::save(&backups::directory()?, kind, original)?;
+    if let Some(root) = sandbox::root() {
+        isolated::replace(&sandbox::directory(root)?, original, result)?;
+        persist_managed_block_fingerprint(result)?;
+        return Ok(format!(
+            "Isolated Hosts verified. Backup: {}",
+            backup.display()
+        ));
+    }
+    #[cfg(unix)]
+    {
+        commit_unix(original, result, &backup)
+    }
+    #[cfg(windows)]
+    {
+        Err("Expected Windows native Hosts writer".into())
+    }
+}
+
+#[cfg(unix)]
+fn commit_unix(original: &[u8], result: &[u8], backup: &Path) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    let helper = platform::pkexec_executable()
+        .ok_or_else(|| "pkexec is required for Linux Hosts writes.".to_owned())?;
+    let hosts_path = Path::new("/etc/hosts");
+    let original_hash = hash(original);
+    let result_hash = hash(result);
+    let stage = backup.with_extension("stage");
+    create_private(&stage, result)?;
     #[cfg(target_os = "macos")]
     let execution = {
-        let command = macos_write_command(&stage, &preview.original_hash, &preview.result_hash);
+        let command = macos_write_command(&stage, &original_hash, &result_hash);
         let script = format!(
             "do shell script \"{}\" with administrator privileges",
             applescript_escape(&command)
@@ -524,7 +544,7 @@ fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
     };
     #[cfg(target_os = "linux")]
     let execution = {
-        let command = linux_write_command(&stage, &preview.original_hash, &preview.result_hash);
+        let command = linux_write_command(&stage, &original_hash, &result_hash);
         Command::new(helper)
             .args(["/bin/sh", "-c", &command])
             .output()
@@ -533,7 +553,7 @@ fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
     let output =
         execution.map_err(|error| format!("Could not request administrator access: {error}"))?;
     let actual = read_hosts(hosts_path)?;
-    if hash(&actual) != preview.result_hash {
+    if hash(&actual) != result_hash {
         return Err(format!(
             "Hosts write did not complete. {} Backup: {}",
             String::from_utf8_lossy(&output.stderr).trim(),
@@ -559,7 +579,7 @@ fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
 #[cfg(target_os = "macos")]
 fn macos_write_command(stage: &Path, original_hash: &str, result_hash: &str) -> String {
     format!(
-        "set -eu; test \"$(/usr/bin/shasum -a 256 /etc/hosts | /usr/bin/awk '{{print $1}}')\" = '{original_hash}'; test \"$(/usr/bin/shasum -a 256 {} | /usr/bin/awk '{{print $1}}')\" = '{result_hash}'; tmp=$(/usr/bin/mktemp /etc/hosts.osxutility.XXXXXXXX); trap '/bin/rm -f \"$tmp\"' EXIT; /bin/cp -p /etc/hosts \"$tmp\"; /bin/cat {} > \"$tmp\"; /bin/mv -f \"$tmp\" /etc/hosts; trap - EXIT; if /usr/bin/dscacheutil -flushcache && /usr/bin/killall -HUP mDNSResponder; then echo DNS_OK; else echo DNS_FAILED; fi",
+        "set -eu; test ! -L /etc/hosts; test \"$(/usr/bin/shasum -a 256 /etc/hosts | /usr/bin/awk '{{print $1}}')\" = '{original_hash}'; test \"$(/usr/bin/shasum -a 256 {} | /usr/bin/awk '{{print $1}}')\" = '{result_hash}'; tmp=$(/usr/bin/mktemp /etc/hosts.osxutility.XXXXXXXX); trap '/bin/rm -f \"$tmp\"' EXIT; /bin/cp -p /etc/hosts \"$tmp\"; /bin/cat {} > \"$tmp\"; test \"$(/usr/bin/shasum -a 256 \"$tmp\" | /usr/bin/awk '{{print $1}}')\" = '{result_hash}'; test ! -L /etc/hosts; test \"$(/usr/bin/shasum -a 256 /etc/hosts | /usr/bin/awk '{{print $1}}')\" = '{original_hash}'; /bin/mv -f \"$tmp\" /etc/hosts; trap - EXIT; if /usr/bin/dscacheutil -flushcache && /usr/bin/killall -HUP mDNSResponder; then echo DNS_OK; else echo DNS_FAILED; fi",
         shell_quote(&stage.to_string_lossy()),
         shell_quote(&stage.to_string_lossy())
     )
@@ -568,7 +588,7 @@ fn macos_write_command(stage: &Path, original_hash: &str, result_hash: &str) -> 
 #[cfg(any(target_os = "linux", all(test, not(windows))))]
 fn linux_write_command(stage: &Path, original_hash: &str, result_hash: &str) -> String {
     format!(
-        "set -eu; test \"$(/usr/bin/sha256sum /etc/hosts | /usr/bin/awk '{{print $1}}')\" = '{original_hash}'; test \"$(/usr/bin/sha256sum {} | /usr/bin/awk '{{print $1}}')\" = '{result_hash}'; tmp=$(/usr/bin/mktemp /etc/hosts.osxutility.XXXXXXXX); trap '/bin/rm -f \"$tmp\"' EXIT; /bin/cp -p /etc/hosts \"$tmp\"; /bin/cat {} > \"$tmp\"; /bin/mv -f \"$tmp\" /etc/hosts; trap - EXIT; if command -v resolvectl >/dev/null 2>&1; then if resolvectl flush-caches; then echo DNS_OK; else echo DNS_FAILED; fi; elif command -v systemd-resolve >/dev/null 2>&1; then if systemd-resolve --flush-caches; then echo DNS_OK; else echo DNS_FAILED; fi; else echo DNS_UNAVAILABLE; fi",
+        "set -eu; test ! -L /etc/hosts; test \"$(/usr/bin/sha256sum /etc/hosts | /usr/bin/awk '{{print $1}}')\" = '{original_hash}'; test \"$(/usr/bin/sha256sum {} | /usr/bin/awk '{{print $1}}')\" = '{result_hash}'; tmp=$(/usr/bin/mktemp /etc/hosts.osxutility.XXXXXXXX); trap '/bin/rm -f \"$tmp\"' EXIT; /bin/cp -p /etc/hosts \"$tmp\"; /bin/cat {} > \"$tmp\"; test \"$(/usr/bin/sha256sum \"$tmp\" | /usr/bin/awk '{{print $1}}')\" = '{result_hash}'; test ! -L /etc/hosts; test \"$(/usr/bin/sha256sum /etc/hosts | /usr/bin/awk '{{print $1}}')\" = '{original_hash}'; /bin/mv -f \"$tmp\" /etc/hosts; trap - EXIT; if command -v resolvectl >/dev/null 2>&1; then if resolvectl flush-caches; then echo DNS_OK; else echo DNS_FAILED; fi; elif command -v systemd-resolve >/dev/null 2>&1; then if systemd-resolve --flush-caches; then echo DNS_OK; else echo DNS_FAILED; fi; else echo DNS_UNAVAILABLE; fi",
         shell_quote(&stage.to_string_lossy()),
         shell_quote(&stage.to_string_lossy())
     )

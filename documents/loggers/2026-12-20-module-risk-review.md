@@ -270,3 +270,9 @@ Intel macOS 首轮原生任务通过，验证记录包含 AppKit 19 次释放、
 - Intel Mac 本地执行 `cargo test --offline --locked -j 6 -p app-unified -- hosts:: gui_e2e:: cleanup::tests::`，11 项通过，涵盖托管标记、过期预览、备份损坏、已有回收目标、越界及扫描后变化。Python 验证脚本 8 项通过，actionlint 1.7.12 和变更差异检查通过。
 - 本机 dev 二进制拒绝缺失测试根目录、工作目录不匹配、Hosts 符号链接、预先存在备份四组输入。严格打包器使用 dev 主程序和现有 release Finder 扩展生成本地应用，ditto 压缩再解包。资源、签名完整性、架构、启动、5 个渲染画面和 ZIP 往返均通过。占位备份保护、37 次 AppKit 鼠标释放及 3 次退格通过，独立检查两份备份、恢复后内容、清理项和保留项，系统 Hosts 内容摘要未变。
 - 本地验证不涉及系统授权、DNS 刷新或真实回收站。五平台 release 以同一提交的 Actions 各任务及其 `-verification` 日志为准。
+
+## 正式版 Hosts 备份管理与手动恢复（2027-01-01）
+
+- 本机 Intel Mac 的 `cargo test --offline --locked -j 6 -p app-unified -- hosts:: gui_e2e:: cleanup::tests::` 通过 15 项。独立进程在临时目录执行更新、恢复、拒绝重复恢复、手动备份及删除。另测旧版文件名、非法内容、超限、预览后变化、目录及文件链接。Python 验证脚本 10 项、actionlint 1.7.12、变更模块格式和 Git 差异检查通过。
+- 本地 dev 主程序构建通过，保留既有未使用函数与依赖兼容性警告。严格打包、解包校验、软件版本、五个渲染画面、ZIP 往返、拒绝已有备份均通过。本机处于锁屏状态，AppKit 在首个目标 Cleanup 等待键盘焦点超时，未发送点击。未绕过焦点检查，完整 48 步交互由原生 Actions 任务验证。
+- 测试只在隔离目录写入，不操作本机既有备份。真实系统授权、替换与 DNS 刷新未在本地执行。

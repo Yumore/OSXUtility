@@ -42,9 +42,18 @@ pub(crate) enum Control {
     ReviewHosts,
     CancelHosts,
     ConfirmHosts,
+    OpenBackups,
+    RefreshBackups,
     PreviewRestore,
     ReviewRestore,
+    CancelRestore,
     ConfirmRestore,
+    CreateBackup,
+    PreviewManual,
+    ReviewDelete,
+    CancelDelete,
+    ConfirmDelete,
+    CloseBackups,
     Archives,
     CompressTab,
     InputPath,
@@ -82,9 +91,20 @@ const FLOW: &[Control] = &[
     CancelHosts,
     ReviewHosts,
     ConfirmHosts,
+    OpenBackups,
+    RefreshBackups,
     PreviewRestore,
     ReviewRestore,
+    CancelRestore,
+    ReviewRestore,
     ConfirmRestore,
+    CreateBackup,
+    PreviewManual,
+    ReviewDelete,
+    CancelDelete,
+    ReviewDelete,
+    ConfirmDelete,
+    CloseBackups,
     Archives,
     CompressTab,
     InputPath,
@@ -153,6 +173,9 @@ impl Target for egui::Response {
                     | ReviewLarge
                     | ReviewHosts
                     | ReviewRestore
+                    | PreviewRestore
+                    | PreviewManual
+                    | ReviewDelete
             ) {
                 self.scroll_to_me(Some(egui::Align::Center));
             }
@@ -172,6 +195,17 @@ impl Control {
     }
 
     fn satisfied(self, app: &UnifiedApp) -> bool {
+        use crate::hosts_backup_ui::Confirmation;
+        use app_core::hosts_backup::Kind;
+        let panel = &app.hosts_backups;
+        let has = |kind| panel.entries.iter().any(|e| e.kind == kind);
+        let selected = |kind| {
+            panel
+                .preview
+                .as_ref()
+                .is_some_and(|p| p.entry.kind == kind && p.invalid.is_none())
+        };
+
         match self {
             Cleanup => app.page == Page::Cleanup,
             EmptyFolders => app.cleanup_tab == CleanupTab::EmptyFolders,
@@ -237,29 +271,52 @@ impl Control {
                     && p.conflicts.len() == 1
                     && p.conflicts[0].hostname == "keep.test"
             }),
-            ReviewHosts | ReviewRestore => app.confirm_hosts_apply,
+            ReviewHosts => app.confirm_hosts_apply,
             CancelHosts => {
                 !app.confirm_hosts_apply
                     && app.pending_hosts_apply.is_none()
-                    && !Path::new("isolated/original.bak").exists()
+                    && !Path::new("isolated/backups").exists()
                     && !Path::new("isolated/fingerprint").exists()
             }
             ConfirmHosts => {
                 matches!(app.hosts_notice, Some(Ok(_)))
                     && integrity(app, IntegrityStatus::Intact)
-                    && Path::new("isolated/original.bak").is_file()
+                    && Path::new("isolated/backups").is_dir()
                     && Path::new("isolated/fingerprint").is_file()
             }
-            PreviewRestore => app
-                .hosts_preview
-                .as_ref()
-                .is_some_and(|p| p.replaced.len() == 1 && p.applied.is_empty()),
+            OpenBackups | RefreshBackups => {
+                panel.active && panel.ready() && panel.entries.len() == 1 && has(Kind::Update)
+            }
+            PreviewRestore => selected(Kind::Update),
+            ReviewRestore => panel.confirm == Some(Confirmation::Restore),
+            CancelRestore => {
+                panel.confirm.is_none()
+                    && selected(Kind::Update)
+                    && panel.entries.len() == 1
+                    && integrity(app, IntegrityStatus::Intact)
+            }
             ConfirmRestore => {
-                matches!(app.hosts_notice, Some(Ok(_)))
+                panel.ready()
+                    && panel.entries.len() == 2
+                    && has(Kind::Restore)
+                    && has(Kind::Update)
                     && integrity(app, IntegrityStatus::NotManaged)
-                    && Path::new("isolated/updated.bak").is_file()
                     && !Path::new("isolated/fingerprint").exists()
             }
+            CreateBackup => panel.ready() && panel.entries.len() == 3 && has(Kind::Manual),
+            PreviewManual => selected(Kind::Manual),
+            ReviewDelete => panel.confirm == Some(Confirmation::Delete),
+            CancelDelete => {
+                panel.confirm.is_none() && selected(Kind::Manual) && panel.entries.len() == 3
+            }
+            ConfirmDelete => {
+                panel.ready()
+                    && panel.entries.len() == 2
+                    && !has(Kind::Manual)
+                    && has(Kind::Restore)
+                    && has(Kind::Update)
+            }
+            CloseBackups => !panel.active,
             Archives => app.page == Page::Archives,
             CompressTab => app.archive_tab == ArchiveTab::Compress,
             InputPath => Some(app.compression_path.as_str()) == self.text(),

@@ -19,7 +19,7 @@ OSXUtility is a Rust desktop utility for macOS, Windows, and Linux. It uses one 
 | 安全 | 按平台接入 ClamAV、YARA-X、Microsoft Defender 和系统审计能力。扫描结果供用户检查，隔离或清理操作按具体引擎和平台流程确认。 |
 | 清理与存储 | 检查缓存、临时文件、应用残留、大文件、重复文件和其他平台项目。Windows 还提供 Cleaner Plus、Kudu、注册表、磁盘和系统维护功能。 |
 | 监控与自动化 | 查看 CPU、内存、磁盘、网络、电池、温度或进程等平台支持的数据，并管理部分启动项、计划任务、提醒和操作记录。 |
-| 网络与 Hosts | 查看或更新 Hosts 及部分平台网络状态。写入能力受平台授权、文件状态和 provider 校验约束。 |
+| 网络与 Hosts | 查看或更新 Hosts、检查托管区块指纹。在「Hosts → 备份管理」中创建、刷新、预览、恢复和删除单份备份。恢复会完整替换文件，需管理员授权，操作前自动备份当前内容。 |
 | 归档与下载 | 浏览、检查、创建和提取支持的归档格式。下载管理通过本机单独安装的 aria2 提供。 |
 | 截图 | 捕获屏幕或选区，进行标注、保存、复制、悬浮预览，并在支持的平台使用 OCR。 |
 | Android 设备 | 通过 ADB 管理已连接设备，提供设备信息、清理审阅、备份与恢复、通知和部分设置诊断。此功能操作外接 Android 设备，不提供 Android 版 OSXUtility。 |
@@ -76,11 +76,19 @@ scripts/BuildRust.ps1 -Action FinalizeRelease
 
 每个架构使用独立 runner 和 artifact，原有 x86_64 名称保留，ARM 包名追加 `-arm64`。Windows 仅拉取发行所需的 ClamAV、WinGet 和字体 LFS 对象。工作流解包核对架构、规则库、关键资源与主程序版本，再启动包内 GUI。冒烟测试会检查总览、空目录扫描、Hosts 只读检查、ZIP 压缩及解压预览的五个渲染画面，并逐字节核对解压结果。
 
-随后独立启动包内程序，通过原生鼠标键盘事件操作导航、文本框、选项卡和确认窗口。37 步端到端测试覆盖空目录和 100 MiB 文件清理、Hosts 冲突预览、取消和确认修改、备份恢复、指纹校验及 ZIP 创建与解压。测试使用临时 Hosts、离线映射和隔离回收目录，恢复入口仅在测试模式下启用。验证脚本独立核对两份备份、恢复结果、系统 Hosts 前后摘要、移除项、保留项和 ZIP 内容，全部通过后才上传应用包。
+随后独立启动包内程序，通过原生鼠标键盘事件操作导航、文本框、选项卡和确认窗口。48 步端到端测试覆盖空目录和 100 MiB 文件清理、Hosts 冲突预览、取消和确认修改、备份列表与手动恢复、手动备份与删除、指纹校验及 ZIP 创建与解压。测试使用临时 Hosts、离线映射和隔离回收目录，通过正式版的备份管理界面操作。验证脚本独立核对两份备份、恢复结果、系统 Hosts 前后摘要、移除项、保留项和 ZIP 内容，全部通过后才上传应用包。
 
 对应的 `-verification` artifact 保存构建日志、文件清单、SHA-256、版本、`gui-smoke.log` 和 `gui-e2e.log`。Linux 使用 Xvfb，Windows 在临时解包目录加载软件 OpenGL。详见[原生打包与冒烟验证](documents/bugfixes/2026-12-20-github-actions-platform-packaging.md)。
 
 GitHub Actions 上传 artifact 不会创建 GitHub Release，也不执行 macOS 开发者签名或公证。
+
+## Hosts 备份与恢复
+
+打开「Hosts → 备份管理」查看保存目录、时间（UTC）、来源和大小。点击「预览」核对备份内容与当前文件、备份的 SHA-256，选择「恢复此备份」后再次确认。恢复前快照可用于撤销本次替换。删除只影响所选备份，确认后永久删除。旧版备份缺少历史摘要，请先核实来源。摘要用于发现内容变化，不能证明文件来源。
+
+- macOS 使用 `~/Library/Application Support/OSXUtility/backups/hosts`，通过系统管理员授权写入。
+- Linux 使用 `$XDG_DATA_HOME/osxutility/backups/hosts`，默认根目录为 `~/.local/share`。系统写入需要 pkexec 和桌面授权代理。
+- Windows 使用工具目录下的 `runtimes/backups/hosts`，恢复系统文件需以管理员身份运行。请勿将包含本机映射的备份提交到仓库或加入发行包。
 
 ## 工程结构
 

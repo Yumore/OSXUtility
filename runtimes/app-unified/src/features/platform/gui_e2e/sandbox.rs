@@ -32,8 +32,8 @@ pub(crate) fn install() -> Result<(), String> {
     for name in [
         "file.zip",
         "file (1)",
-        "isolated/original.bak",
-        "isolated/updated.bak",
+        "isolated/backups",
+        "isolated/hosts.stage",
         "isolated/trash/empty",
         "isolated/trash/large.bin",
         "isolated/fingerprint",

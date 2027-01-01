@@ -152,7 +152,9 @@ E2E_STEPS = (
     "Cleanup EmptyFolders ScanPath Scan ReviewTrash CancelTrash ReviewTrash ConfirmTrash "
     "LargeFiles ScanLarge ReviewLarge CancelLarge ReviewLarge ConfirmLarge "
     "Hosts InspectHosts PreviewHosts ReviewHosts CancelHosts ReviewHosts ConfirmHosts "
-    "PreviewRestore ReviewRestore ConfirmRestore Archives CompressTab "
+    "OpenBackups RefreshBackups PreviewRestore ReviewRestore CancelRestore ReviewRestore "
+    "ConfirmRestore CreateBackup PreviewManual ReviewDelete CancelDelete ReviewDelete "
+    "ConfirmDelete CloseBackups Archives CompressTab "
     "InputPath PreviewInput Create CancelCreate Create ConfirmCreate ExtractTab "
     "ZipPath PreviewZip Extract ConfirmExtract"
 ).split()
@@ -191,12 +193,21 @@ def validate_mutations(root, sample, large_hash):
         raise ValueError("Unexpected trash contents or modified large file")
     if list((trash / "empty").iterdir()):
         raise ValueError("Moved folder was not empty")
-    if {item.name for item in isolated.iterdir()} != {"hosts", "original.bak", "updated.bak", "trash"}:
+    if {item.name for item in isolated.iterdir()} != {"hosts", "backups", "trash"}:
         raise ValueError("Unexpected backup, staging or fingerprint state")
-    for name, expected in (("hosts", HOSTS_ORIGINAL), ("original.bak", HOSTS_ORIGINAL),
-                           ("updated.bak", HOSTS_UPDATED)):
-        if required(isolated / name).read_bytes() != expected:
-            raise ValueError(f"Incorrect isolated Hosts data: {name}")
+    if required(isolated / "hosts").read_bytes() != HOSTS_ORIGINAL:
+        raise ValueError("Restore did not preserve the original Hosts bytes")
+    backups = isolated / "backups"
+    if backups.is_symlink() or backups.is_junction() or not backups.is_dir():
+        raise ValueError("Invalid backup directory")
+    remaining = {"update": HOSTS_ORIGINAL, "restore": HOSTS_UPDATED}
+    for path in backups.iterdir():
+        match = re.fullmatch(r"hosts-[0-9]{16,22}-(update|restore)-([0-9a-f]{64})\.bak", path.name)
+        if (not match or sha256(path) != match[2]
+                or path.read_bytes() != remaining.pop(match[1], None)):
+            raise ValueError("Unexpected or corrupt Hosts backup")
+    if remaining:
+        raise ValueError("Missing Hosts backup")
 
 
 def validate_interactions(output, platform, root, sample, large_hash):
@@ -217,15 +228,18 @@ def validate_interactions(output, platform, root, sample, large_hash):
 
 
 def reject_existing_backup(main, root, env, sample):
-    backup = root / "isolated/original.bak"
+    folder = root / "isolated/backups"
+    folder.mkdir()
+    backup = folder / "hosts-1700000000000000000-manual-{}.bak".format(hashlib.sha256(sample).hexdigest())
     with backup.open("xb") as stream:
         stream.write(sample)
     rejected = subprocess.run([main, "--internal-gui-e2e"], cwd=root, env=env,
                               capture_output=True, timeout=30)
-    if (rejected.returncode != 1 or b"expected fresh E2E fixture: isolated/original.bak" not in rejected.stderr
+    if (rejected.returncode != 1 or b"expected fresh E2E fixture: isolated/backups" not in rejected.stderr
             or required(backup).read_bytes() != sample or required(root / "isolated/hosts").read_bytes() != HOSTS_ORIGINAL):
         raise RuntimeError("Packaged application did not safely reject an existing backup")
     backup.unlink()
+    folder.rmdir()
 
 
 def interact_gui(main, report, platform, environment):

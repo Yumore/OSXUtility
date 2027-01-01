@@ -289,6 +289,8 @@ mod homebrew;
 mod hosts;
 #[path = "features/network/hosts_ui.rs"]
 mod hosts_ui;
+#[path = "features/network/hosts_backup_ui.rs"]
+mod hosts_backup_ui;
 #[path = "features/security/launch_items.rs"]
 mod launch_items;
 #[cfg(unix)]
@@ -1144,6 +1146,7 @@ struct UnifiedApp {
     community_signature_update_error: Option<String>,
     pending_community_signature_update:
         Option<Receiver<Result<community_signatures::UpdateReport, String>>>,
+    hosts_backups: hosts_backup_ui::Panel,
     hosts_preview: Option<HostsUpdatePreview>,
     pending_hosts_preview: Option<Receiver<Result<HostsUpdatePreview, String>>>,
     hosts_preview_task: Option<activity_task_reporter::ActivityTaskReporter>,
@@ -2907,6 +2910,7 @@ impl UnifiedApp {
             community_signature_update: None,
             community_signature_update_error: None,
             pending_community_signature_update: None,
+            hosts_backups: Default::default(),
             hosts_preview: None,
             pending_hosts_preview: None,
             hosts_preview_task: None,
@@ -5798,6 +5802,11 @@ impl UnifiedApp {
 
     fn poll_tasks(&mut self, context: &egui::Context) {
         self.poll_brew_output();
+        if self.hosts_backups.poll(context) {
+            self.hosts_preview = None;
+            self.hosts_notice = None;
+            self.start_hosts_integrity_check();
+        }
         self.activity_task_center.poll(context);
         #[cfg(target_os = "macos")]
         self.poll_repo_store_tasks(context);

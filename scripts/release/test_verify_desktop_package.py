@@ -1,5 +1,6 @@
 """Negative controls for the packaged GUI smoke gate."""
 
+import hashlib
 from pathlib import Path
 import subprocess
 import tempfile
@@ -60,9 +61,13 @@ class NativeInputTests(unittest.TestCase):
         moved = self.root / "isolated/trash/large.bin"
         moved.write_bytes(self.sample)
         self.large_hash = sha256(moved)
-        for name, data in (("hosts", HOSTS_ORIGINAL), ("original.bak", HOSTS_ORIGINAL),
-                           ("updated.bak", HOSTS_UPDATED)):
-            (self.root / "isolated" / name).write_bytes(data)
+        (self.root / "isolated/hosts").write_bytes(HOSTS_ORIGINAL)
+        (self.root / "isolated/backups").mkdir()
+        self.backups = []
+        for kind, data in (("update", HOSTS_ORIGINAL), ("restore", HOSTS_UPDATED)):
+            name = f"isolated/backups/hosts-1700000000000000000-{kind}-{hashlib.sha256(data).hexdigest()}.bak"
+            self.backups.append(name)
+            (self.root / name).write_bytes(data)
         (self.root / "file (1)").mkdir()
         (self.root / "file").write_bytes(self.sample)
         (self.root / "file (1)/file").write_bytes(self.sample)
@@ -79,7 +84,7 @@ class NativeInputTests(unittest.TestCase):
 
     def test_reject_modified_files_even_with_complete_trace(self):
         for name in ("file", "file (1)/file", "file.zip", "case/keep", "isolated/hosts",
-                     "isolated/original.bak", "isolated/updated.bak", "isolated/trash/large.bin"):
+                     *self.backups, "isolated/trash/large.bin"):
             path = self.root / name
             original = path.read_bytes()
             path.write_bytes(b"wrong data")
@@ -89,6 +94,24 @@ class NativeInputTests(unittest.TestCase):
         (self.root / "case/empty").mkdir()
         with self.assertRaises(ValueError):
             validate_interactions(self.trace, "linux", self.root, self.sample, self.large_hash)
+
+    def test_reject_missing_wrong_kind_or_duplicate_backup(self):
+        original = self.root / self.backups[0]
+        for replacement in ("-manual-", "-restore-", "-unknown-"):
+            renamed = original.with_name(original.name.replace("-update-", replacement))
+            original.rename(renamed)
+            with self.assertRaises(ValueError):
+                validate_interactions(self.trace, "linux", self.root, self.sample, self.large_hash)
+            renamed.rename(original)
+        original.unlink()
+        with self.assertRaises(ValueError):
+            validate_interactions(self.trace, "linux", self.root, self.sample, self.large_hash)
+
+    def test_reject_missing_cancel_or_confirmation(self):
+        for event in ("CancelRestore", "ConfirmRestore", "CancelDelete", "ConfirmDelete", "CreateBackup"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                validate_interactions(self.trace.replace(event, "RefreshBackups"),
+                                      "linux", self.root, self.sample, self.large_hash)
 
     def test_reject_residual_state_or_missing_trash(self):
         for name in ("isolated/fingerprint", "isolated/trash/empty/unexpected"):

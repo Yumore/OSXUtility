@@ -98,6 +98,8 @@ pub mod error;
 pub mod event;
 #[path = "features/monitoring/high_resource_process.rs"]
 pub mod high_resource_process;
+#[path = "features/network/hosts_backup.rs"]
+pub mod hosts_backup;
 #[path = "features/network/hosts_update.rs"]
 pub mod hosts_update;
 #[path = "features/applications/installed_applications.rs"]

@@ -340,6 +340,7 @@ pub use high_resource_process::{
     WindowsProcessRemediationProvider,
 };
 pub use hosts_update::{
+    decode_hosts_backup, hosts_backup_directory, hosts_system_file, restore_hosts_backup,
     download_https_to_writer_with_options, download_kudu_yara_rule_bundle,
     download_kudu_yara_rule_bundle_with_version, preview_hosts_update_from_entries,
     read_local_hosts_file, validate_hosts_update_request_path, validate_hosts_update_result_path,

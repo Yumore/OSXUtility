@@ -8,7 +8,11 @@ impl UnifiedApp {
         ui.heading(crate::language::text(language, "hosts_title"));
         ui.label(crate::language::text(language, "hosts_description"));
         let fixture = crate::gui_e2e::sandbox::root();
-        let restoring = fixture.is_some_and(|root| root.join("isolated/original.bak").is_file());
+        if self.hosts_backups.active {
+            self.hosts_backups
+                .show(ui, language, self.pending_hosts_integrity.is_some());
+            return;
+        }
         if fixture.is_some() {
             ui.label("Isolated Hosts fixture");
         } else {
@@ -21,28 +25,34 @@ impl UnifiedApp {
                 crate::language::text(language, "hosts_install_curl"),
             );
         }
-        if ui
-            .add_enabled(
-                self.pending_hosts_preview.is_none()
-                    && self.pending_hosts_apply.is_none()
-                    && (fixture.is_some()
-                        || cfg!(windows)
-                        || platform::curl_executable().is_some()),
-                egui::Button::new(if restoring {
-                    "Restore isolated backup"
-                } else {
-                    crate::language::text(language, "hosts_download_preview")
-                }),
-            )
-            .e2e(if restoring {
-                Control::PreviewRestore
-            } else {
-                Control::PreviewHosts
-            })
-            .clicked()
-        {
-            self.fetch_hosts_preview();
-        }
+        ui.horizontal_wrapped(|ui| {
+            let ready = self.pending_hosts_preview.is_none()
+                && self.pending_hosts_apply.is_none()
+                && self.pending_hosts_integrity.is_none()
+                && !self.confirm_hosts_apply;
+            if ui
+                .add_enabled(
+                    ready
+                        && (fixture.is_some()
+                            || cfg!(windows)
+                            || platform::curl_executable().is_some()),
+                    egui::Button::new(crate::language::text(language, "hosts_download_preview")),
+                )
+                .e2e(Control::PreviewHosts)
+                .clicked()
+            {
+                self.fetch_hosts_preview();
+            } else if ui
+                .add_enabled(
+                    ready,
+                    egui::Button::new(crate::language::text(language, "hosts_backups")),
+                )
+                .e2e(Control::OpenBackups)
+                .clicked()
+            {
+                self.hosts_backups.open();
+            }
+        });
         if self.pending_hosts_preview.is_some() {
             loading(
                 ui,
@@ -171,11 +181,7 @@ impl UnifiedApp {
                     && self.pending_hosts_preview.is_none(),
                 egui::Button::new(crate::language::text(language, "hosts_apply_mappings")),
             )
-            .e2e(if restoring {
-                Control::ReviewRestore
-            } else {
-                Control::ReviewHosts
-            })
+            .e2e(Control::ReviewHosts)
             .clicked()
         {
             self.confirm_hosts_apply = true;
@@ -199,11 +205,6 @@ impl UnifiedApp {
             return;
         }
         let language = self.preferences.language;
-        let restoring = crate::gui_e2e::sandbox::root().is_some()
-            && self
-                .hosts_preview
-                .as_ref()
-                .is_some_and(|p| p.source_entries.is_empty());
         let mut open = true;
         egui::Window::new(crate::language::text(language, "hosts_confirm_title"))
             .collapsible(false)
@@ -231,11 +232,7 @@ impl UnifiedApp {
                             self.pending_hosts_integrity.is_none(),
                             egui::Button::new(crate::language::text(language, "hosts_apply")),
                         )
-                        .e2e(if restoring {
-                            Control::ConfirmRestore
-                        } else {
-                            Control::ConfirmHosts
-                        })
+                        .e2e(Control::ConfirmHosts)
                         .clicked()
                     {
                         self.apply_hosts_preview();
