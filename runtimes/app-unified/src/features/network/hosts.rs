@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const SOURCE_URL: &str = "https://hosts.gitcdn.top/hosts.txt";
+const WRITTEN_START: &str = "# AntiDefender Hosts begin";
+const WRITTEN_END: &str = "# AntiDefender Hosts end";
 const BLOCK_START: &str = "# fetch-github-hosts begin";
 const BLOCK_END: &str = "# fetch-github-hosts end";
 #[cfg(target_os = "macos")]
@@ -260,17 +262,24 @@ fn managed_block_fingerprint(bytes: &[u8]) -> Result<ManagedBlockFingerprint, St
     let starts = lines
         .iter()
         .enumerate()
-        .filter_map(|(index, line)| (*line == BLOCK_START).then_some(index))
+        .filter_map(|(index, line)| matches!(*line, BLOCK_START | WRITTEN_START).then_some(index))
         .collect::<Vec<_>>();
     let ends = lines
         .iter()
         .enumerate()
-        .filter_map(|(index, line)| (*line == BLOCK_END).then_some(index))
+        .filter_map(|(index, line)| matches!(*line, BLOCK_END | WRITTEN_END).then_some(index))
         .collect::<Vec<_>>();
     if starts.is_empty() && ends.is_empty() {
         return Ok(ManagedBlockFingerprint::Missing);
     }
-    if starts.len() != 1 || ends.len() != 1 || starts[0] >= ends[0] {
+    if starts.len() != 1
+        || ends.len() != 1
+        || starts[0] >= ends[0]
+        || !matches!(
+            (lines[starts[0]], lines[ends[0]]),
+            (BLOCK_START, BLOCK_END) | (WRITTEN_START, WRITTEN_END)
+        )
+    {
         return Ok(ManagedBlockFingerprint::Invalid);
     }
     let block = lines[starts[0]..=ends[0]].join("\n");
@@ -553,6 +562,35 @@ fn applescript_escape(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fingerprint_accepts_updater_and_legacy_blocks_but_not_mixed_markers() {
+        use super::{managed_block_fingerprint, ManagedBlockFingerprint::*};
+        use app_core::hosts_update::{plan_hosts_update, HostsMapping};
+        let entry = HostsMapping {
+            address: "192.0.2.1".into(),
+            hostname: "demo.test".into(),
+        };
+        let output = plan_hosts_update("", &[entry]).unwrap().result_text;
+        let legacy = output.replace("AntiDefender Hosts", "fetch-github-hosts");
+        for text in [&output, &legacy] {
+            let Present(value) = managed_block_fingerprint(text.as_bytes()).unwrap() else {
+                panic!()
+            };
+            assert!(
+                matches!(managed_block_fingerprint(text.replace("\r\n", "\n").as_bytes()).unwrap(), Present(other) if other == value)
+            );
+        }
+        for invalid in [
+            output.replacen("AntiDefender Hosts", "fetch-github-hosts", 1),
+            output + &legacy,
+        ] {
+            assert!(matches!(
+                managed_block_fingerprint(invalid.as_bytes()).unwrap(),
+                Invalid
+            ));
+        }
+    }
+
     #[cfg(not(windows))]
     #[test]
     fn rejects_missing_duplicate_and_outside_source_blocks() {
