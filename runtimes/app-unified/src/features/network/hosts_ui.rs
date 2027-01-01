@@ -7,9 +7,15 @@ impl UnifiedApp {
         let language = self.preferences.language;
         ui.heading(crate::language::text(language, "hosts_title"));
         ui.label(crate::language::text(language, "hosts_description"));
-        ui.hyperlink(hosts::SOURCE_URL);
+        let fixture = crate::gui_e2e::sandbox::root();
+        let restoring = fixture.is_some_and(|root| root.join("isolated/original.bak").is_file());
+        if fixture.is_some() {
+            ui.label("Isolated Hosts fixture");
+        } else {
+            ui.hyperlink(hosts::SOURCE_URL);
+        }
         ui.add_space(10.0);
-        if !cfg!(windows) && platform::curl_executable().is_none() {
+        if fixture.is_none() && !cfg!(windows) && platform::curl_executable().is_none() {
             ui.colored_label(
                 app_material::warning(),
                 crate::language::text(language, "hosts_install_curl"),
@@ -19,9 +25,20 @@ impl UnifiedApp {
             .add_enabled(
                 self.pending_hosts_preview.is_none()
                     && self.pending_hosts_apply.is_none()
-                    && (cfg!(windows) || platform::curl_executable().is_some()),
-                egui::Button::new(crate::language::text(language, "hosts_download_preview")),
+                    && (fixture.is_some()
+                        || cfg!(windows)
+                        || platform::curl_executable().is_some()),
+                egui::Button::new(if restoring {
+                    "Restore isolated backup"
+                } else {
+                    crate::language::text(language, "hosts_download_preview")
+                }),
             )
+            .e2e(if restoring {
+                Control::PreviewRestore
+            } else {
+                Control::PreviewHosts
+            })
             .clicked()
         {
             self.fetch_hosts_preview();
@@ -143,7 +160,8 @@ impl UnifiedApp {
             }
         });
         ui.add_space(8.0);
-        if cfg!(target_os = "linux") && platform::pkexec_executable().is_none() {
+        if fixture.is_none() && cfg!(target_os = "linux") && platform::pkexec_executable().is_none()
+        {
             ui.label(crate::language::text(language, "hosts_install_pkexec"));
         } else if ui
             .add_enabled(
@@ -153,6 +171,11 @@ impl UnifiedApp {
                     && self.pending_hosts_preview.is_none(),
                 egui::Button::new(crate::language::text(language, "hosts_apply_mappings")),
             )
+            .e2e(if restoring {
+                Control::ReviewRestore
+            } else {
+                Control::ReviewHosts
+            })
             .clicked()
         {
             self.confirm_hosts_apply = true;
@@ -176,6 +199,11 @@ impl UnifiedApp {
             return;
         }
         let language = self.preferences.language;
+        let restoring = crate::gui_e2e::sandbox::root().is_some()
+            && self
+                .hosts_preview
+                .as_ref()
+                .is_some_and(|p| p.source_entries.is_empty());
         let mut open = true;
         egui::Window::new(crate::language::text(language, "hosts_confirm_title"))
             .collapsible(false)
@@ -193,6 +221,7 @@ impl UnifiedApp {
                 ui.horizontal(|ui| {
                     if ui
                         .button(crate::language::text(language, "cancel"))
+                        .e2e(Control::CancelHosts)
                         .clicked()
                     {
                         self.confirm_hosts_apply = false;
@@ -202,6 +231,11 @@ impl UnifiedApp {
                             self.pending_hosts_integrity.is_none(),
                             egui::Button::new(crate::language::text(language, "hosts_apply")),
                         )
+                        .e2e(if restoring {
+                            Control::ConfirmRestore
+                        } else {
+                            Control::ConfirmHosts
+                        })
                         .clicked()
                     {
                         self.apply_hosts_preview();

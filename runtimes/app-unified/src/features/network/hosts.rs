@@ -1,13 +1,16 @@
+use crate::gui_e2e::sandbox;
 #[cfg(not(windows))]
 use crate::platform;
 use app_core::hosts_update::HostsUpdatePreview;
-#[cfg(not(windows))]
 use app_core::hosts_update::{parse_hosts_source, plan_hosts_update, MAX_SOURCE_BYTES};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(not(windows))]
 use std::process::Command;
+
+#[path = "isolated_hosts.rs"]
+mod isolated;
 
 pub const SOURCE_URL: &str = "https://hosts.gitcdn.top/hosts.txt";
 const WRITTEN_START: &str = "# AntiDefender Hosts begin";
@@ -54,7 +57,12 @@ enum ManagedBlockFingerprint {
 }
 
 pub fn inspect_integrity() -> Result<IntegrityReport, String> {
-    let (hosts_path, original) = read_current_hosts()?;
+    let (hosts_path, original) = if let Some(root) = sandbox::root() {
+        let path = sandbox::directory(root)?.join("hosts");
+        (path.display().to_string(), read_hosts(&path)?)
+    } else {
+        read_current_hosts()?
+    };
     let block_fingerprint = match managed_block_fingerprint(&original)? {
         ManagedBlockFingerprint::Missing => {
             return Ok(IntegrityReport {
@@ -101,6 +109,9 @@ fn read_current_hosts() -> Result<(String, Vec<u8>), String> {
 }
 
 pub fn preview() -> Result<HostsUpdatePreview, String> {
+    if let Some(root) = sandbox::root() {
+        return isolated::preview(&sandbox::directory(root)?);
+    }
     #[cfg(windows)]
     {
         use app_core::cancellation::CancellationToken;
@@ -116,6 +127,11 @@ pub fn preview() -> Result<HostsUpdatePreview, String> {
 }
 
 pub fn apply(preview: &HostsUpdatePreview) -> Result<String, String> {
+    if let Some(root) = sandbox::root() {
+        let actual = isolated::apply(&sandbox::directory(root)?, preview)?;
+        persist_managed_block_fingerprint(&actual)?;
+        return Ok("Isolated Hosts verified".into());
+    }
     #[cfg(windows)]
     {
         use app_core::cancellation::CancellationToken;
@@ -175,16 +191,23 @@ fn preview_unix() -> Result<HostsUpdatePreview, String> {
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    if output.stdout.len() > MAX_SOURCE_BYTES {
+    let path = Path::new("/etc/hosts");
+    preview_bytes(path, &read_hosts(path)?, &output.stdout)
+}
+
+fn preview_bytes(
+    path: &Path,
+    original: &[u8],
+    source_bytes: &[u8],
+) -> Result<HostsUpdatePreview, String> {
+    if source_bytes.len() > MAX_SOURCE_BYTES {
         return Err("Hosts source exceeds 1 MiB.".to_owned());
     }
-    let source = std::str::from_utf8(&output.stdout)
+    let source = std::str::from_utf8(source_bytes)
         .map_err(|_| "Hosts source is not valid UTF-8.".to_owned())?;
     let body = extract_source_block(source)?;
     let entries = parse_hosts_source(body.as_bytes(), &body).map_err(|error| error.to_string())?;
-    let path = Path::new("/etc/hosts");
-    let original = read_hosts(path)?;
-    let current = std::str::from_utf8(&original)
+    let current = std::str::from_utf8(original)
         .map_err(|_| "Current Hosts file is not valid UTF-8.".to_owned())?;
     let plan = plan_hosts_update(current, &entries).map_err(|error| error.to_string())?;
     let result_bytes = plan.result_text.into_bytes();
@@ -194,9 +217,9 @@ fn preview_unix() -> Result<HostsUpdatePreview, String> {
     Ok(HostsUpdatePreview {
         source_label: "GitHub hosts".to_owned(),
         hosts_path: path.display().to_string(),
-        original_hash: hash(&original),
+        original_hash: hash(original),
         result_hash: hash(&result_bytes),
-        source_hash: hash(&output.stdout),
+        source_hash: hash(source_bytes),
         source_entries: entries,
         result_bytes,
         applied: plan.applied,
@@ -205,7 +228,6 @@ fn preview_unix() -> Result<HostsUpdatePreview, String> {
     })
 }
 
-#[cfg(not(windows))]
 fn extract_source_block(source: &str) -> Result<String, String> {
     let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<&str> = normalized.lines().collect();
@@ -235,7 +257,6 @@ fn extract_source_block(source: &str) -> Result<String, String> {
     Ok(lines[starts[0].0 + 1..ends[0].0].join("\n"))
 }
 
-#[cfg(not(windows))]
 fn read_hosts(path: &Path) -> Result<Vec<u8>, String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| format!("Could not inspect {}: {error}", path.display()))?;
@@ -304,7 +325,7 @@ fn saved_fingerprints() -> Result<Vec<String>, String> {
         Err(error) => return Err(format!("Could not inspect Hosts integrity state: {error}")),
     };
     #[cfg(target_os = "macos")]
-    if !has_rust_fingerprint {
+    if !has_rust_fingerprint && sandbox::root().is_none() {
         if let Some(legacy) = legacy_macos_fingerprint() {
             fingerprints.push(legacy);
         }
@@ -370,6 +391,9 @@ fn persist_managed_block_fingerprint(bytes: &[u8]) -> Result<(), String> {
 }
 
 fn fingerprint_state_path() -> Result<PathBuf, String> {
+    if let Some(root) = sandbox::root() {
+        return Ok(sandbox::directory(root)?.join("fingerprint"));
+    }
     #[cfg(target_os = "macos")]
     {
         let home = std::env::var_os("HOME").ok_or("Home directory unavailable.")?;
@@ -420,11 +444,25 @@ fn legacy_macos_fingerprint() -> Option<String> {
     valid_fingerprint(value).then(|| value.to_ascii_lowercase())
 }
 
+fn create_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|error| format!("Could not create {}: {error}", path.display()))?;
+    file.write_all(bytes)
+        .and_then(|_| file.sync_all())
+        .map_err(|error| format!("Could not write {}: {error}", path.display()))
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-
     #[cfg(target_os = "linux")]
     let helper = platform::pkexec_executable()
         .ok_or_else(|| "pkexec is required for Linux Hosts writes.".to_owned())?;
@@ -471,17 +509,6 @@ fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
     );
     let backup = backup_dir.join(format!("hosts-{unique}.bak"));
     let stage = backup_dir.join(format!(".hosts-{unique}.stage"));
-    let create_private = |path: &Path, bytes: &[u8]| -> Result<(), String> {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|error| format!("Could not create {}: {error}", path.display()))?;
-        file.write_all(bytes)
-            .and_then(|_| file.sync_all())
-            .map_err(|error| format!("Could not write {}: {error}", path.display()))
-    };
     create_private(&backup, &original)?;
     create_private(&stage, &preview.result_bytes)?;
     #[cfg(target_os = "macos")]

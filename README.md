@@ -76,7 +76,7 @@ scripts/BuildRust.ps1 -Action FinalizeRelease
 
 每个架构使用独立 runner 和 artifact，原有 x86_64 名称保留，ARM 包名追加 `-arm64`。Windows 仅拉取发行所需的 ClamAV、WinGet 和字体 LFS 对象。工作流解包核对架构、规则库、关键资源与主程序版本，再启动包内 GUI。冒烟测试会检查总览、空目录扫描、Hosts 只读检查、ZIP 压缩及解压预览的五个渲染画面，并逐字节核对解压结果。
 
-随后独立启动包内程序，通过原生鼠标键盘事件操作导航、文本框、选项卡和确认窗口。端到端测试覆盖空目录扫描、Hosts 只读检查、ZIP 预览、取消创建、重新创建和解压。验证脚本独立读取输入文件、ZIP 条目及解压结果，全部通过后才上传应用包。
+随后独立启动包内程序，通过原生鼠标键盘事件操作导航、文本框、选项卡和确认窗口。37 步端到端测试覆盖空目录和 100 MiB 文件清理、Hosts 冲突预览、取消和确认修改、备份恢复、指纹校验及 ZIP 创建与解压。测试使用临时 Hosts、离线映射和隔离回收目录，恢复入口仅在测试模式下启用。验证脚本独立核对两份备份、恢复结果、系统 Hosts 前后摘要、移除项、保留项和 ZIP 内容，全部通过后才上传应用包。
 
 对应的 `-verification` artifact 保存构建日志、文件清单、SHA-256、版本、`gui-smoke.log` 和 `gui-e2e.log`。Linux 使用 Xvfb，Windows 在临时解包目录加载软件 OpenGL。详见[原生打包与冒烟验证](documents/bugfixes/2026-12-20-github-actions-platform-packaging.md)。
 

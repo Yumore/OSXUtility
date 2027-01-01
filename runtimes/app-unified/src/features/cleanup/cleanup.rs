@@ -328,6 +328,9 @@ fn scan_empty_folder_tree_with_progress(
 
 pub fn move_empty_folder_to_trash(root: &Path, folder: &Path) -> Result<String, String> {
     move_empty_folder_with(root, folder, |path| {
+        if let Some(fixture) = crate::gui_e2e::sandbox::root() {
+            return crate::gui_e2e::sandbox::trash(fixture, path);
+        }
         trash::delete(path)
             .map_err(|error| format!("Could not move folder to {}: {error}", trash_name()))
     })?;
@@ -359,8 +362,12 @@ fn move_empty_folder_with(
 
 pub fn move_large_file_to_trash(root: &Path, file: &LargeFile) -> Result<String, String> {
     validate_large_file(root, file)?;
-    trash::delete(&file.path)
-        .map_err(|error| format!("Could not move file to {}: {error}", trash_name()))?;
+    if let Some(fixture) = crate::gui_e2e::sandbox::root() {
+        crate::gui_e2e::sandbox::trash(fixture, &file.path)?;
+    } else {
+        trash::delete(&file.path)
+            .map_err(|error| format!("Could not move file to {}: {error}", trash_name()))?;
+    }
     Ok(format!(
         "Moved {} to {}.",
         file.path.display(),

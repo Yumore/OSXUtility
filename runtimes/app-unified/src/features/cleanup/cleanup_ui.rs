@@ -365,7 +365,8 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::LargeFiles,
                 crate::language::text(self.preferences.language, "cleanup_tab_large_files"),
-            );
+            )
+            .e2e(Control::LargeFiles);
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::Duplicates,
@@ -758,6 +759,7 @@ impl UnifiedApp {
                             "cleanup_scan_large_files",
                         )),
                     )
+                    .e2e(Control::ScanLarge)
                     .clicked()
                 {
                     self.start_large_file_scan();
@@ -1556,6 +1558,7 @@ impl UnifiedApp {
                                 .replace("{trash}", crate::cleanup::trash_name()),
                             ),
                         )
+                        .e2e(Control::ReviewTrash)
                         .clicked()
                     {
                         selected = Some(folder.clone());
@@ -1600,6 +1603,7 @@ impl UnifiedApp {
                         self.preferences.language,
                         "cleanup_action_cancel",
                     ))
+                    .e2e(Control::CancelTrash)
                     .clicked()
                 {
                     self.confirm_empty_folder_trash = None;
@@ -1615,6 +1619,7 @@ impl UnifiedApp {
                             .replace("{trash}", crate::cleanup::trash_name()),
                         ),
                     )
+                    .e2e(Control::ConfirmTrash)
                     .clicked();
             });
         });
@@ -1760,6 +1765,7 @@ impl UnifiedApp {
                                 .replace("{trash}", crate::cleanup::trash_name()),
                             ),
                         )
+                        .e2e(Control::ReviewLarge)
                         .clicked()
                     {
                         selected = Some(file.clone());
@@ -1828,6 +1834,7 @@ impl UnifiedApp {
                         self.preferences.language,
                         "cleanup_action_cancel",
                     ))
+                    .e2e(Control::CancelLarge)
                     .clicked()
                 {
                     self.confirm_large_file_trash = None;
@@ -1843,6 +1850,7 @@ impl UnifiedApp {
                             .replace("{trash}", crate::cleanup::trash_name()),
                         ),
                     )
+                    .e2e(Control::ConfirmLarge)
                     .clicked();
             });
         });

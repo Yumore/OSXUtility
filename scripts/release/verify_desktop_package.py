@@ -149,22 +149,63 @@ def smoke_gui(main, report, environment):
 
 
 E2E_STEPS = (
-    "Cleanup EmptyFolders ScanPath Scan Hosts InspectHosts Archives CompressTab "
+    "Cleanup EmptyFolders ScanPath Scan ReviewTrash CancelTrash ReviewTrash ConfirmTrash "
+    "LargeFiles ScanLarge ReviewLarge CancelLarge ReviewLarge ConfirmLarge "
+    "Hosts InspectHosts PreviewHosts ReviewHosts CancelHosts ReviewHosts ConfirmHosts "
+    "PreviewRestore ReviewRestore ConfirmRestore Archives CompressTab "
     "InputPath PreviewInput Create CancelCreate Create ConfirmCreate ExtractTab "
     "ZipPath PreviewZip Extract ConfirmExtract"
 ).split()
 E2E_BACKENDS = {"macos": "AppKit", "windows": "SendInput", "linux": "XTest"}
 
 
-def validate_interactions(output, platform, root, sample):
+HOSTS_ORIGINAL = b"# isolated fixture\r\n127.0.0.1 keep.test\r\n"
+HOSTS_UPDATED = HOSTS_ORIGINAL + (
+    b"# AntiDefender Hosts begin\r\n192.0.2.42 fixture.test\r\n# AntiDefender Hosts end\r\n"
+)
+
+
+def system_hosts_digest():
+    path = (Path(os.environ["SystemRoot"]) / "System32/drivers/etc/hosts"
+            if os.name == "nt" else Path("/etc/hosts"))
+    return hashlib.sha256(path.read_bytes()).digest()
+
+
+def large_fixture(path, sample):
+    with path.open("xb") as stream:
+        stream.write(sample)
+        stream.seek(100 * 1024 * 1024 - len(sample))
+        stream.write(sample)
+    return sha256(path)
+
+
+def validate_mutations(root, sample, large_hash):
+    case, isolated = root / "case", root / "isolated"
+    for folder in (case, isolated, isolated / "trash", isolated / "trash/empty"):
+        if not folder.is_dir() or folder.is_symlink() or folder.is_junction():
+            raise ValueError(f"Invalid isolation directory: {folder.name}")
+    if {item.name for item in case.iterdir()} != {"keep"} or required(case / "keep").read_bytes() != sample:
+        raise ValueError("Unexpected cleanup result or modified sentinel")
+    trash = isolated / "trash"
+    if {item.name for item in trash.iterdir()} != {"empty", "large.bin"} or sha256(trash / "large.bin") != large_hash:
+        raise ValueError("Unexpected trash contents or modified large file")
+    if list((trash / "empty").iterdir()):
+        raise ValueError("Moved folder was not empty")
+    if {item.name for item in isolated.iterdir()} != {"hosts", "original.bak", "updated.bak", "trash"}:
+        raise ValueError("Unexpected backup, staging or fingerprint state")
+    for name, expected in (("hosts", HOSTS_ORIGINAL), ("original.bak", HOSTS_ORIGINAL),
+                           ("updated.bak", HOSTS_UPDATED)):
+        if required(isolated / name).read_bytes() != expected:
+            raise ValueError(f"Incorrect isolated Hosts data: {name}")
+
+
+def validate_interactions(output, platform, root, sample, large_hash):
     events = [line.removeprefix("OSXUTILITY_E2E ") for line in output.splitlines()
               if line.startswith("OSXUTILITY_E2E ")]
     expected = E2E_STEPS + [f"{E2E_BACKENDS[platform]} {len(E2E_STEPS)} 3"]
     if events != expected or "panicked at" in output or "GUI E2E failed" in output:
         raise ValueError(f"Invalid native input or incomplete business flow: {events}")
-    empty = root / "case/empty"
-    if not empty.is_dir() or empty.is_symlink() or any(empty.iterdir()):
-        raise ValueError("Read-only scan changed its fixture")
+    validate_mutations(root, sample, large_hash)
     if required(root / "file").read_bytes() != sample:
         raise ValueError("Input file changed")
     with zipfile.ZipFile(required(root / "file.zip")) as archive:
@@ -175,6 +216,18 @@ def validate_interactions(output, platform, root, sample):
         raise ValueError("Unexpected extracted file")
 
 
+def reject_existing_backup(main, root, env, sample):
+    backup = root / "isolated/original.bak"
+    with backup.open("xb") as stream:
+        stream.write(sample)
+    rejected = subprocess.run([main, "--internal-gui-e2e"], cwd=root, env=env,
+                              capture_output=True, timeout=30)
+    if (rejected.returncode != 1 or b"expected fresh E2E fixture: isolated/original.bak" not in rejected.stderr
+            or required(backup).read_bytes() != sample or required(root / "isolated/hosts").read_bytes() != HOSTS_ORIGINAL):
+        raise RuntimeError("Packaged application did not safely reject an existing backup")
+    backup.unlink()
+
+
 def interact_gui(main, report, platform, environment):
     log = report / "gui-e2e.log"
     with tempfile.TemporaryDirectory() as temp:
@@ -182,16 +235,28 @@ def interact_gui(main, report, platform, environment):
         (root / "case/empty").mkdir(parents=True)
         sample = os.urandom(32)
         (root / "file").write_bytes(sample)
+        (root / "case/keep").write_bytes(sample)
+        large_hash = large_fixture(root / "case/large.bin", sample)
+        (root / "isolated/trash").mkdir(parents=True)
+        (root / "isolated/hosts").write_bytes(HOSTS_ORIGINAL)
         env = dict(environment, OSXUTILITY_E2E_DIR=str(root), TMPDIR=temp, TMP=temp, TEMP=temp)
-        with log.open("wb") as stream:
-            result = subprocess.run([main, "--internal-gui-e2e"], cwd=root, env=env,
-                                    stdout=stream, stderr=subprocess.STDOUT, timeout=120)
+        before = system_hosts_digest()
+        try:
+            reject_existing_backup(main, root, env, sample)
+            with log.open("wb") as stream:
+                stream.write(b"Isolation guard passed: existing backup rejected before startup.\n")
+                stream.flush()
+                result = subprocess.run([main, "--internal-gui-e2e"], cwd=root, env=env,
+                                        stdout=stream, stderr=subprocess.STDOUT, timeout=120)
+        finally:
+            if system_hosts_digest() != before:
+                raise RuntimeError("System Hosts changed during isolated GUI verification")
         output = log.read_text(encoding="utf-8", errors="replace")
         if result.returncode:
             raise RuntimeError(f"GUI E2E failed ({result.returncode}): {output[-1500:]}")
-        validate_interactions(output, platform, root, sample)
+        validate_interactions(output, platform, root, sample, large_hash)
         with log.open("a", encoding="utf-8") as stream:
-            stream.write("Independent check passed: scan fixture, input, ZIP entry and extraction.\n")
+            stream.write("Independent check passed: isolated trash, Hosts backups and restore, unchanged system Hosts, ZIP and extraction.\n")
     print(f"GUI E2E passed with {E2E_BACKENDS[platform]} on {platform}")
 
 

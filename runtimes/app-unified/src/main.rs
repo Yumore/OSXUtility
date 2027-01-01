@@ -9411,6 +9411,12 @@ fn main() {
     let mode = std::env::args_os().nth(1);
     let e2e = mode.as_deref() == Some(std::ffi::OsStr::new("--internal-gui-e2e"));
     let smoke = e2e || mode.as_deref() == Some(std::ffi::OsStr::new("--internal-gui-smoke"));
+    if e2e {
+        if let Err(error) = gui_e2e::sandbox::install() {
+            eprintln!("GUI E2E failed: {error}");
+            std::process::exit(1);
+        }
+    }
     let profile = smoke.then(gui_smoke::isolated_profile);
     let completed = std::rc::Rc::new(std::cell::Cell::new(false));
     let driver = smoke.then(|| gui_smoke::Smoke::new(completed.clone(), e2e));

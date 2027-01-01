@@ -1,4 +1,4 @@
-# 模块复核验证记录（2026-12-31）
+# 模块复核验证记录（2027-01-01）
 
 源码基线 `c5b17ddd3`，主机 `x86_64-apple-darwin`，Cargo 1.99.0，rustc 1.99.1。对应[问题与验收清单](../bugfixes/2026-12-20-module-risk-review.md)。
 
@@ -264,3 +264,9 @@ Intel macOS 首轮原生任务通过，验证记录包含 AppKit 19 次释放、
 ### Windows 解压交互复核（2026-12-31）
 
 第二轮 `52946749746` 中 Linux 两项和 Intel macOS 的交互流程通过，Windows 从原来第二步超时推进至完成前 16 步，解压前的指针定位失败。复核调整仅在 Windows 交互测试分支生效，保留前台窗口、系统指针、控件悬停及操作顺序约束。临时工程 Windows GNU 目标输入模块类型检查通过。
+
+## 隔离 Hosts 与清理操作验证（2027-01-01）
+
+- Intel Mac 本地执行 `cargo test --offline --locked -j 6 -p app-unified -- hosts:: gui_e2e:: cleanup::tests::`，11 项通过，涵盖托管标记、过期预览、备份损坏、已有回收目标、越界及扫描后变化。Python 验证脚本 8 项通过，actionlint 1.7.12 和变更差异检查通过。
+- 本机 dev 二进制拒绝缺失测试根目录、工作目录不匹配、Hosts 符号链接、预先存在备份四组输入。严格打包器使用 dev 主程序和现有 release Finder 扩展生成本地应用，ditto 压缩再解包。资源、签名完整性、架构、启动、5 个渲染画面和 ZIP 往返均通过。占位备份保护、37 次 AppKit 鼠标释放及 3 次退格通过，独立检查两份备份、恢复后内容、清理项和保留项，系统 Hosts 内容摘要未变。
+- 本地验证不涉及系统授权、DNS 刷新或真实回收站。五平台 release 以同一提交的 Actions 各任务及其 `-verification` 日志为准。

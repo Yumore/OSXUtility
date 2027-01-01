@@ -1,5 +1,10 @@
 //! Observe real controls and dispatch native input. The driver has read-only access to the app.
-use crate::{archives_ui::ArchiveTab, cleanup_ui::CleanupTab, Page, UnifiedApp};
+#[path = "gui_e2e/sandbox.rs"]
+pub(crate) mod sandbox;
+
+use crate::{
+    archives_ui::ArchiveTab, cleanup_ui::CleanupTab, hosts::IntegrityStatus, Page, UnifiedApp,
+};
 use eframe::egui;
 use std::{
     cell::Cell,
@@ -23,8 +28,23 @@ pub(crate) enum Control {
     EmptyFolders,
     ScanPath,
     Scan,
+    ReviewTrash,
+    CancelTrash,
+    ConfirmTrash,
+    LargeFiles,
+    ScanLarge,
+    ReviewLarge,
+    CancelLarge,
+    ConfirmLarge,
     Hosts,
     InspectHosts,
+    PreviewHosts,
+    ReviewHosts,
+    CancelHosts,
+    ConfirmHosts,
+    PreviewRestore,
+    ReviewRestore,
+    ConfirmRestore,
     Archives,
     CompressTab,
     InputPath,
@@ -45,8 +65,26 @@ const FLOW: &[Control] = &[
     EmptyFolders,
     ScanPath,
     Scan,
+    ReviewTrash,
+    CancelTrash,
+    ReviewTrash,
+    ConfirmTrash,
+    LargeFiles,
+    ScanLarge,
+    ReviewLarge,
+    CancelLarge,
+    ReviewLarge,
+    ConfirmLarge,
     Hosts,
     InspectHosts,
+    PreviewHosts,
+    ReviewHosts,
+    CancelHosts,
+    ReviewHosts,
+    ConfirmHosts,
+    PreviewRestore,
+    ReviewRestore,
+    ConfirmRestore,
     Archives,
     CompressTab,
     InputPath,
@@ -105,7 +143,17 @@ impl Target for egui::Response {
                     #[cfg(windows)]
                     visible: self.interact_rect.intersect(self.ctx.content_rect()),
                 }));
-            } else if matches!(control, Cleanup | Hosts | Archives) {
+            } else if matches!(
+                control,
+                Cleanup
+                    | Hosts
+                    | Archives
+                    | ReviewTrash
+                    | LargeFiles
+                    | ReviewLarge
+                    | ReviewHosts
+                    | ReviewRestore
+            ) {
                 self.scroll_to_me(Some(egui::Align::Center));
             }
         }
@@ -136,11 +184,82 @@ impl Control {
                         .canonicalize()
                         .is_ok_and(|p| p == report.root)
             }),
-            Hosts => app.page == Page::Hosts,
-            InspectHosts => app
-                .hosts_integrity_report
+            ReviewTrash => app
+                .confirm_empty_folder_trash
                 .as_ref()
-                .is_some_and(|r| !r.hosts_path.is_empty()),
+                .is_some_and(|p| Path::new("case/empty").canonicalize().as_ref().ok() == Some(p)),
+            CancelTrash => {
+                app.confirm_empty_folder_trash.is_none()
+                    && app.pending_empty_folder_trash.is_none()
+                    && Path::new("case/empty").is_dir()
+                    && !Path::new("isolated/trash/empty").exists()
+            }
+            ConfirmTrash => {
+                matches!(app.empty_folder_trash_notice, Some(Ok(_)))
+                    && !Path::new("case/empty").exists()
+                    && Path::new("isolated/trash/empty").is_dir()
+                    && app
+                        .empty_folder_report
+                        .as_ref()
+                        .is_some_and(|r| r.total_count == 0 && r.skipped_directories == 0)
+            }
+            LargeFiles => app.cleanup_tab == CleanupTab::LargeFiles,
+            ScanLarge => app.cleanup_report.as_ref().is_some_and(|r| {
+                r.matching_count == 1
+                    && r.skipped_directories == 0
+                    && r.files.len() == 1
+                    && r.files[0].size == 100 * 1024 * 1024
+                    && r.files[0].path == r.root.join("large.bin")
+                    && Path::new("case").canonicalize().is_ok_and(|p| p == r.root)
+            }),
+            ReviewLarge => app.confirm_large_file_trash.as_ref().is_some_and(|file| {
+                Path::new("case/large.bin").canonicalize().as_ref().ok() == Some(&file.path)
+            }),
+            CancelLarge => {
+                app.confirm_large_file_trash.is_none()
+                    && app.pending_large_file_trash.is_none()
+                    && Path::new("case/large.bin").is_file()
+                    && !Path::new("isolated/trash/large.bin").exists()
+            }
+            ConfirmLarge => {
+                matches!(app.large_file_trash_notice, Some(Ok(_)))
+                    && !Path::new("case/large.bin").exists()
+                    && Path::new("isolated/trash/large.bin").is_file()
+                    && app
+                        .cleanup_report
+                        .as_ref()
+                        .is_some_and(|r| r.matching_count == 0 && r.skipped_directories == 0)
+            }
+            Hosts => app.page == Page::Hosts,
+            InspectHosts => integrity(app, IntegrityStatus::NotManaged),
+            PreviewHosts => app.hosts_preview.as_ref().is_some_and(|p| {
+                p.applied.len() == 1
+                    && p.conflicts.len() == 1
+                    && p.conflicts[0].hostname == "keep.test"
+            }),
+            ReviewHosts | ReviewRestore => app.confirm_hosts_apply,
+            CancelHosts => {
+                !app.confirm_hosts_apply
+                    && app.pending_hosts_apply.is_none()
+                    && !Path::new("isolated/original.bak").exists()
+                    && !Path::new("isolated/fingerprint").exists()
+            }
+            ConfirmHosts => {
+                matches!(app.hosts_notice, Some(Ok(_)))
+                    && integrity(app, IntegrityStatus::Intact)
+                    && Path::new("isolated/original.bak").is_file()
+                    && Path::new("isolated/fingerprint").is_file()
+            }
+            PreviewRestore => app
+                .hosts_preview
+                .as_ref()
+                .is_some_and(|p| p.replaced.len() == 1 && p.applied.is_empty()),
+            ConfirmRestore => {
+                matches!(app.hosts_notice, Some(Ok(_)))
+                    && integrity(app, IntegrityStatus::NotManaged)
+                    && Path::new("isolated/updated.bak").is_file()
+                    && !Path::new("isolated/fingerprint").exists()
+            }
             Archives => app.page == Page::Archives,
             CompressTab => app.archive_tab == ArchiveTab::Compress,
             InputPath => Some(app.compression_path.as_str()) == self.text(),
@@ -167,6 +286,14 @@ impl Control {
             ConfirmExtract => matches!(app.archive_notice, Some(Ok(_))),
         }
     }
+}
+
+fn integrity(app: &UnifiedApp, status: IntegrityStatus) -> bool {
+    app.hosts_integrity_report.as_ref().is_some_and(|r| {
+        r.status == status
+            && sandbox::root()
+                .is_some_and(|root| Path::new(&r.hosts_path) == root.join("isolated/hosts"))
+    })
 }
 
 pub(super) struct Driver {
@@ -229,18 +356,6 @@ impl Driver {
         if elapsed > Duration::from_secs(12) {
             return Err(format!("timeout at {target:?}, page={:?}, center={:?}, pointer={:?}, sent={}, clicked={}, releases={}, backspaces={}",
                 app.page, hit.map(|h| h.center), ctx.pointer_hover_pos(), self.sent, self.clicked, self.releases, self.backspaces));
-        }
-        if self.index == 0 && !self.sent {
-            let root =
-                std::env::var_os("OSXUTILITY_E2E_DIR").ok_or("missing isolated test directory")?;
-            let root = Path::new(&root).canonicalize().map_err(|e| e.to_string())?;
-            if Path::new(".").canonicalize().map_err(|e| e.to_string())? != root
-                || !Path::new("case/empty").is_dir()
-                || !Path::new("file").is_file()
-                || Path::new("file.zip").exists()
-            {
-                return Err("expected a fresh E2E fixture".into());
-            }
         }
         if !self.sent {
             let Some(hit) = hit else { return Ok(false) };

@@ -7,7 +7,10 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-from verify_desktop_package import E2E_STEPS, smoke_gui, validate_interactions, validate_smoke
+from verify_desktop_package import (
+    E2E_STEPS, HOSTS_ORIGINAL, HOSTS_UPDATED, interact_gui, sha256, smoke_gui,
+    validate_interactions, validate_smoke,
+)
 
 
 class SmokeGateTests(unittest.TestCase):
@@ -51,32 +54,58 @@ class NativeInputTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.sample = bytes(range(32))
-        (self.root / "case/empty").mkdir(parents=True)
+        (self.root / "case").mkdir()
+        (self.root / "case/keep").write_bytes(self.sample)
+        (self.root / "isolated/trash/empty").mkdir(parents=True)
+        moved = self.root / "isolated/trash/large.bin"
+        moved.write_bytes(self.sample)
+        self.large_hash = sha256(moved)
+        for name, data in (("hosts", HOSTS_ORIGINAL), ("original.bak", HOSTS_ORIGINAL),
+                           ("updated.bak", HOSTS_UPDATED)):
+            (self.root / "isolated" / name).write_bytes(data)
         (self.root / "file (1)").mkdir()
         (self.root / "file").write_bytes(self.sample)
         (self.root / "file (1)/file").write_bytes(self.sample)
         with zipfile.ZipFile(self.root / "file.zip", "w") as archive:
             archive.writestr("file", self.sample)
-        self.trace = "\n".join(f"OSXUTILITY_E2E {step}" for step in E2E_STEPS + ["XTest 19 3"])
+        self.trace = "\n".join(f"OSXUTILITY_E2E {step}" for step in E2E_STEPS + [f"XTest {len(E2E_STEPS)} 3"])
 
     def test_real_flow_required(self):
-        validate_interactions(self.trace, "linux", self.root, self.sample)
-        for output in (self.trace.replace("CancelCreate", "Create"), self.trace.replace("19 3", "19 0"),
+        validate_interactions(self.trace, "linux", self.root, self.sample, self.large_hash)
+        for output in (self.trace.replace("CancelCreate", "Create"), self.trace[:-1] + "0",
                        self.trace.replace("XTest", "AppKit"), self.trace + "\nthread panicked at test"):
             with self.subTest(output=output), self.assertRaises(ValueError):
-                validate_interactions(output, "linux", self.root, self.sample)
+                validate_interactions(output, "linux", self.root, self.sample, self.large_hash)
 
     def test_reject_modified_files_even_with_complete_trace(self):
-        for name in ("file", "file (1)/file", "file.zip"):
+        for name in ("file", "file (1)/file", "file.zip", "case/keep", "isolated/hosts",
+                     "isolated/original.bak", "isolated/updated.bak", "isolated/trash/large.bin"):
             path = self.root / name
             original = path.read_bytes()
             path.write_bytes(b"wrong data")
             with self.subTest(name=name), self.assertRaises((ValueError, zipfile.BadZipFile)):
-                validate_interactions(self.trace, "linux", self.root, self.sample)
+                validate_interactions(self.trace, "linux", self.root, self.sample, self.large_hash)
             path.write_bytes(original)
-        (self.root / "case/empty").rmdir()
+        (self.root / "case/empty").mkdir()
         with self.assertRaises(ValueError):
-            validate_interactions(self.trace, "linux", self.root, self.sample)
+            validate_interactions(self.trace, "linux", self.root, self.sample, self.large_hash)
+
+    def test_reject_residual_state_or_missing_trash(self):
+        for name in ("isolated/fingerprint", "isolated/trash/empty/unexpected"):
+            path = self.root / name
+            path.touch()
+            with self.assertRaises(ValueError):
+                validate_interactions(self.trace, "linux", self.root, self.sample, self.large_hash)
+            path.unlink()
+        (self.root / "isolated/trash/empty").rmdir()
+        with self.assertRaises(ValueError):
+            validate_interactions(self.trace, "linux", self.root, self.sample, self.large_hash)
+
+    def test_system_hosts_guard_also_runs_on_timeout(self):
+        with patch("verify_desktop_package.system_hosts_digest", side_effect=[b"a", b"b"]), \
+                patch("subprocess.run", side_effect=subprocess.TimeoutExpired("app", 120)):
+            with self.assertRaisesRegex(RuntimeError, "System Hosts changed"):
+                interact_gui(Path("app"), self.root, "linux", {})
 
 
 if __name__ == "__main__":
