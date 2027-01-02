@@ -1,8 +1,89 @@
-# OSXUtility 模块遗漏与风险复核（2027-01-01）
+# OSXUtility 模块遗漏与风险复核（2027-01-02）
 
-前四节保留初查基线 `main` / `c5b17ddd3` 的发现和当时行号。当前修复结果见文末 [R1–R10 修复跟踪](#修复跟踪2026-12-20)。配套阅读[工程业务逻辑总览](../demands/2026-12-13-工程业务逻辑总览.md)，其中有调用图、平台路由和数据所有者。
+## 当前结论与处理顺序
 
-**先恢复可构建性，再处理两条升级链的版本一致性。** 36 个 Page 变体在适用平台均能找到导航和中央分派，优先问题出在构建输入、异步结果归属和外部工具边界。下列 P0 阻断主程序构建，P1 涉及用户确认的操作对象或发行依据，P2 影响结果完整性、响应或可维护性。优先级是本轮建议。静态确认表示代码路径可确定，实际后果仍需相应环境复现。
+**2027-01-02，源码 `df7ccf6c8`。建议先补齐 Hosts 回退、归档预览一致性、写入任务退出收尾三项。** 本轮在已核对范围内未发现新的 P0 构建阻断。R1–R13 的原始问题和后续修复留在下方历史区，先前的 72 项许可缺件、Windows LFS 未拉取、仓库跟踪 Hosts 快照和五架构未验证均不作为当前待办。
+
+[业务总览](../demands/2026-12-13-工程业务逻辑总览.md)按 15 个功能目录描述输入、处理和结果。[复核日志](../loggers/2026-12-20-module-risk-review.md)列出 18 个包、36 个 Page 变体、实测及限制。选测的 10 个包共通过 551 项 Rust 测试，另有 10 项 Python 验证测试通过。[当前源码的五个原生打包任务](https://github.com/Yumore/OSXUtility/actions/runs/53128898158)均成功。以下是待处理建议，没有在本轮更改程序。
+
+| 顺序 | 优先级 | 证据 | 建议交付 |
+| --- | --- | --- | --- |
+| 第一批 | P1 | R14、R15 临时样本复现，R16 为静态时序风险 | 先把复现写成回归测试，再限制写入前提、识别过期输入，最后统一退出收尾。R20 的 Rust 任务从本批开始接入 |
+| 第二批 | P2 | R17 部分复现，R18、R19 为源码行为 | 增加异常备份诊断，限制外部命令等待，消除未明确选择的剪贴板覆盖 |
+| 第三批 | P2 | R20–R22 为验证缺口与权限边界 | 扩展原生验证、逐目标发行清单、Agent 审批与撤权回归 |
+| 持续改进 | P3 | R23 为维护成本 | 随业务变更拆分主窗口，保留旧入口的明确支持范围 |
+
+优先级按错误写入、能否恢复、影响范围和验证成本排序。静态风险说明存在相应路径，实际触发概率、真实设备行为及损失程度尚未测量。
+
+### R14 · P1 · 自动快照可保存却无法通过界面恢复
+
+**已复现。** [保存](../../runtimes/app-core/src/features/network/hosts_backup.rs#L160)会限制大小并回读字节，[更新提交](../../runtimes/app-unified/src/features/network/hosts.rs#L504)在替换前保存原件。[恢复校验](../../runtimes/app-unified/src/features/network/hosts_backups.rs#L67)还拒绝空白和无效映射，[Windows 原生恢复](../../runtimes/app-platform-windows/src/features/network/hosts_update.rs#L414)另拒绝空字节。隔离样本中，正常原件可恢复，空文件和仅含 `invalid` 的文件均可更新，随后均无法经管理面板所用的恢复逻辑回退。原始字节仍保留。
+
+**方案与验收**　把原件可恢复性检查前移到更新和恢复的确认之前，在平台实际写入前再核对。无法恢复时默认阻止覆盖，给出原因和修正、导出原件的路径。手动保存可保留原始字节并标注“仅存档”。保留对任意空文件、损坏内容和旧版无摘要文件的现有防护。三端分别测空白、非法行、正常自定义映射、平台编码和恢复前原件异常。阻止时原件、指纹不变，允许时应能用自动快照逐字节撤销。
+
+### R15 · P1 · 相同名称和长度不足以保证归档内容与预览一致
+
+**已复现。** [压缩条目](../../runtimes/app-unified/src/features/archives/archives.rs#L487)记录路径、归档名和大小，[执行前](../../runtimes/app-unified/src/features/archives/archives.rs#L696)重建计划。[ZIP 预览](../../runtimes/app-unified/src/features/archives/archives.rs#L2255)和[解压前比较](../../runtimes/app-unified/src/features/archives/archives.rs#L2588)也未绑定 ZIP 源文件字节。长度变化会被拦截，同名等长改写能令两次操作都接受新内容。涉及持续更新的文档、日志和同步目录。此次只复现 ZIP，其他格式需按各自实现验证。
+
+**方案与验收**　明确预览对应的输入版本。预览和实际读取时流式计算摘要，结合打开的文件句柄和文件身份复核，避免只在操作前重扫路径。将结果写入同目录私有暂存区，确认一致后以不覆盖已有目标的方式发布。大文件展示进度、可取消，衡量额外读取和临时空间开销。测试等长修改、同名替换、写入中途变化、目标抢先创建、磁盘满和取消。过期计划应要求重新预览，不发布半成品，不删除已有文件。
+
+### R16 · P1 · 应用退出时部分写入线程缺少完成确认
+
+**静态风险。** [退出逻辑](../../runtimes/app-unified/src/main.rs#L9195)对登记的线程限时等待，POSIX 计划另有等待。[Windows 计划执行](../../runtimes/app-unified/src/features/automation/kudu_schedule_runner.rs#L282)启动线程未保留句柄，[停止调度](../../runtimes/app-platform-windows/src/features/automation/kudu_schedule.rs#L599)会中断活动记录，窗口忽略停止错误。[Hosts 更新](../../runtimes/app-unified/src/main.rs#L5559)、[备份操作](../../runtimes/app-unified/src/features/network/hosts_backup_ui.rs#L41)和[解压](../../runtimes/app-unified/src/main.rs#L5643)通过通道接收结果，未进入相同等待流程。退出时可能出现状态已中断、实际写入仍在进行，或替换完成而指纹、回执未落盘。未对真实系统强制退出做实验。
+
+**方案与验收**　区分收起托盘与真正退出。退出时停止接单，取消可中断工作，保存任务句柄，提交阶段等待完成。超时保留待核对记录，下次启动读回目标和摘要，禁止自动重放破坏性动作。使用可暂停的测试实现分别在备份前、替换后、回执前发起退出，验证状态只结算一次、输出可辨认、重启不重复删除。验证 Windows 停止失败可见，并保留 POSIX 现有等待能力。
+
+### R17 · P2 · 异常备份缺少可操作的诊断
+
+Hosts [列举](../../runtimes/app-core/src/features/network/hosts_backup.rs#L97)按名称和元数据筛选，打开时才验证摘要。临时改写后条目仍在，载入与旧预览删除均被正确拒绝。[预览](../../runtimes/app-unified/src/features/network/hosts_backups.rs#L130)还依赖当前 Hosts 可读，[删除入口](../../runtimes/app-unified/src/features/network/hosts_backup_ui.rs#L136)依赖预览。直接写最终备份名时若写入失败也可能留下无效文件。Android [备份列表](../../runtimes/app-android-backup/src/features/android/android_backup_store.rs#L531)只加入检查成功的清单，损坏项可能被用户误判为丢失。
+
+建议区分可恢复、仅存档、损坏、当前目标不可读，按需展示原因。备份写入使用临时文件并在回读成功后发布。把只读诊断和目标校验拆开，保持损坏项禁止恢复及路径保护，禁止按目录批量清理。用截断文件、摘要不符、目标缺失、Android 清单损坏和混合有效记录验收，保证错误可定位且其他记录仍可用。
+
+### R18 · P2 · 外部程序的等待与取消策略不统一
+
+[Homebrew](../../runtimes/app-unified/src/features/packages/homebrew.rs#L1061)限制通道与输出量，但仍阻塞等待两个流结束、进程退出。[MacPorts 查询](../../runtimes/app-unified/src/features/packages/macports.rs#L324)直接等待命令输出。进程不退出时任务可能长期占用忙碌状态。[aria2 析构](../../runtimes/app-unified/src/features/downloads/downloads.rs#L353)同步保存会话和关闭服务，已有单次网络超时，仍需量化总退出时延。
+
+建议为查询、安装、授权交互和退出分别设置总时限与取消策略。安装中断要提示复查实际包状态，禁止盲目重试。用替身进程模拟静默、输出持续、子进程持有管道、RPC 断连，验收界面可响应、能取消、回收自有进程且会话保存失败可见。
+
+### R19 · P2 · OCR 完成时自动覆盖剪贴板
+
+[操作名称](../../runtimes/app-unified/src/features/platform/language.rs#L7270)为“识别文字（OCR）”，另有[复制按钮](../../runtimes/app-unified/src/features/screenshots/screenshots_ui.rs#L340)。[全局轮询](../../runtimes/app-unified/src/main.rs#L6089)收到[非空结果](../../runtimes/app-unified/src/features/screenshots/screenshots_ui.rs#L797)直接复制，可能覆盖切换页面后新复制的内容，或让识别出的敏感文字进入剪贴板历史。此项按代码确认，未读取用户剪贴板。
+
+建议默认仅展示识别结果，保留明确的复制操作，若需自动复制则单独选择并说明。结果绑定截图和编辑版本。用模拟剪贴板验证切页、换图、空文本和失败不写入，主动复制只写一次。
+
+### R20 · P2 · 打包成功仍有业务回归验证缺口
+
+[工作流](../../.github/workflows/package-platforms.yml#L68)运行 Python 负例、发行构建和包内验证，未设置独立的 Rust 测试步骤。Windows 执行 [FinalizeRelease](../../runtimes/build-orchestrator/src/main.rs#L102)，包含 Test 的 Validate 是另一个分支。[原生输入用例](../../runtimes/app-unified/src/features/platform/gui_e2e.rs#L144)聚焦 Cleanup、Hosts、Archives。冒烟的五个画面是流程阶段，不能换算为五个独立页面或全部功能覆盖。
+
+建议 PR 先按目标运行共享库和本平台 provider 测试，保留五个发行任务。优先加入 R14–R16 的负例，再用离线替身覆盖包管理、下载、截图、设备切换、Agent 拒绝及恢复失败。按目标列出运行数和跳过原因，故意引入断言失败应阻止合并所依赖的检查通过。真实授权、安装器、重启和设备写入放到可回滚虚拟机或专用测试机，普通 CI 保持系统与用户数据隔离。
+
+### R21 · P2 · 各平台随包依赖的核对粒度不同
+
+[许可采集器](../../runtimes/app-license-collector/src/main.rs)按 Darwin 目标采集，[包检查](../../scripts/release/verify_desktop_package.py#L56)核对目标清单及缺件标志。[Linux](../../runtimes/app-linux-packager/src/main.rs#L577)打入现有 LICENSES 树，[Windows](../../runtimes/app-integration/src/features/release/release_package.rs#L439)按指定清单复制。后二者缺少同等的逐目标 Cargo 依赖与包内文件对照证据。这里没有判定某个依赖已缺件，也未重新执行历史 72 项上游核查。
+
+建议按目标、二进制、实际启用的特性导出依赖，区分构建用与随包组件，另记预编译工具和规则库的版本、来源及文件摘要。解包后逐条比对，输出新增、缺失、版本漂移清单。用仅 Windows 或 Linux 启用的测试依赖和故意移除的文本验证拦截，保留现有 macOS 严格检查。
+
+### R22 · P2 · Agent 的审批和运行权限需要独立验收
+
+[运行时说明](../../runtimes/app-agent/src/chat.rs#L5011)区分受工作区检查的文件操作、以工作区为起点的命令和已信任的原生扩展。命令可访问其他文件和网络，扩展启动钩子可按应用权限执行。现有[两项审批测试](../../runtimes/app-agent/src/tool_approval.rs)覆盖文件目标判断和目录变化，未证明跨会话、拒绝、撤销信任和扩展生命周期行为。未发现或验证审批绕过。
+
+建议在命令与扩展确认界面核对权限范围、项目身份和生效时点，切换会话或撤信后使旧审批失效，标明已加载扩展何时停止。用离线模型、记录调用次数的模拟执行器和无副作用扩展验收。拒绝、超时、项目切换后调用数应为零，一次批准只执行对应动作一次。
+
+### R23 · P3 · 统一窗口仍集中持有跨域状态
+
+[主窗口](../../runtimes/app-unified/src/main.rs#L539)对应的 main.rs 共 9,477 行，结构体源码含 85 个 `pending_` 字段，含互斥平台编译分支。[全局轮询](../../runtimes/app-unified/src/main.rs#L5803)跨多个业务域，新增操作容易漏掉取消、过期结果或退出处理。app-ui 仍保留为旧入口，修改前要确认实际发行入口。
+
+建议沿 R10 已拆出的路由与应用更新继续推进，先将 Hosts 和归档的状态、确认、执行、收尾分别交给各自模块，窗口保留装配、路由与通用事件。为统一 GUI、CLI、旧 GUI 建立支持表，避免旧 UI 独有改动误算作发行修复。以切页、重入、任务晚到、进程退出和现有五目标包内测试验收，按模块迁移，不以行数下降作为通过条件。
+
+---
+
+## 历史记录与修复依据
+
+以下按原复核日期保留旧问题、当时行号、方案和跟踪结果。待办以文首 R14–R23 为准。
+
+原第 1–4 节保留初查基线 `main` / `c5b17ddd3` 的发现和当时行号。对应修复结果见 [R1–R10 修复跟踪](#修复跟踪2026-12-20)。配套阅读[工程业务逻辑总览](../demands/2026-12-13-工程业务逻辑总览.md)，其中有调用图、平台路由和数据所有者。
+
+**先恢复可构建性，再处理两条升级链的版本一致性。** 36 个 Page 变体在适用平台均能找到导航和中央分派，优先问题出在构建输入、异步结果归属和外部工具边界。初查时 P0 阻断主程序构建，P1 涉及用户确认的操作对象或发行依据，P2 影响结果完整性、响应或可维护性。优先级是本轮建议。静态确认表示代码路径可确定，实际后果仍需相应环境复现。
 
 ## 1. 工作区逐包盘点
 
@@ -180,7 +261,7 @@ OCR 探测、语言和识别分别限时 3、5、60 秒，标准输出限 1 MiB�
 
 原 R4 修复段记录的 72 项缺件已通过逐包核验补齐。许可文本、来源和版本索引见 `LICENSES/third-party/cargo-missing-SOURCES.tsv`。两个 Darwin 目标的依赖采集均无缺件，macOS 正式严格打包实测成功。更具体的版本和验证命令见[验证日志](../loggers/2026-12-20-module-risk-review.md)。本结论仅适用于当前 Cargo.lock 和实际覆盖的主程序/Finder 依赖树。
 
-## 当前复核与新增风险
+## R11–R13 初查（修复前）
 
 原 R1–R10 是修复前检查项，现有修复提交和测试记录分别关闭了资源构建、CleanAD 确认、自更新通道、许可采集、配方诊断、下载队列、后台等待、偏好迁移、Windows 工具路径和页面路由问题。R4 的 72 项许可文本随后已补齐，两个 Darwin 目标采集无缺件，严格 macOS 打包通过。新建的三平台工作流和 README 已提交，但本机没有 GitHub Actions run 结果；Windows 与 Linux 发行环境行为不能由 YAML 静态检查代替。
 
@@ -202,7 +283,7 @@ GitHub 工作流矩阵目前只构建 Intel macOS、x86_64 Linux 和 x86_64 Wind
 
 **优化方案与验收**　保留 PR 必需矩阵，增加定时或手动的 Apple Silicon/macOS 与 Linux AArch64 构建。为平台分别保存构建日志、产物摘要、解包清单、资源校验和基础启动结果。macOS 签名/公证作为持有发布凭据的受保护发布阶段，不混入普通 PR。Android 设备测试维持单独设备矩阵和外部操作记录。
 
-## 优化路线
+## R11–R13 初查建议（历史）
 
 1. **先恢复 Windows CI 的可复现输入**　处理 R11，使用最小 LFS 文件集和必需资源检查；验证 Windows 完整 FinalizeRelease。当前 workflow 语法检查已过，平台打包尚未运行。
 2. **清理仓库与交付边界**　确认 R12 文件来源，再自动比较 LFS、Cargo/Git 依赖、上游 manifest、许可证清单与发行 allowlist。生成 SBOM 与包内文件 hash manifest，并拒绝 pointer、未登记二进制和工作区个人备份。

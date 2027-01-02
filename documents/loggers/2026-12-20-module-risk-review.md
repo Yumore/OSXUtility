@@ -1,4 +1,75 @@
-# 模块复核验证记录（2027-01-01）
+# 模块复核验证记录（2027-01-02）
+
+## 2027-01-02 全工程复核
+
+本次查验的源码提交为 `df7ccf6c841acda7dc335ba2a0f46bffb6375a98`，本机为 x86_64-apple-darwin，rustc 1.99.1，Cargo 1.99.0。对应[业务地图](../demands/2026-12-13-工程业务逻辑总览.md)与[当前问题及验收条件](../bugfixes/2026-12-20-module-risk-review.md)。下方另有历史记录，文件数、测试数以各次基线为准。
+
+### 成员与证据范围
+
+通过 `cargo metadata --offline --locked --no-deps --format-version 1` 确定成员。按成员所在目录统计 `git ls-files` 跟踪的 .rs，包含测试和构建脚本，合计 779 个。仓库外部依赖、独立 vendor 和子模块内部源码不计入。表内数字仅统计本机 lib / bin 测试，“未选”表示未作为本次 cargo test 的目标包，不能据此推断其构建结果。
+
+| 工作区成员 | .rs | 作用与接入位置 | 本机测试 |
+| --- | ---: | --- | ---: |
+| app-unified | 302 | 默认桌面入口，组装路由、交互、任务和平台能力 | 69 |
+| app-core | 144 | 共享模型、预览计划、校验与执行契约 | 451 |
+| app-integration | 46 | 串接核心、设备备份、命令和发行流程，按目标引用 Windows 实现 | 23 |
+| app-platform-posix | 17 | Unix 的清理、处置、计划、历史与密钥存储等实现 | 1 |
+| app-platform-windows | 134 | Windows 服务、策略、文件系统和设备能力，接入 core、备份库和 NTFS | 未选 |
+| app-fast-ntfs | 1 | 为 Windows 大文件搜索提供快速候选 | 未选 |
+| app-android-backup | 4 | 基于 core 的本地备份清单、验证、导出与删除 | 2 |
+| app-agent | 25 | Pi 会话、工具和项目授权 | 2 |
+| app-material | 2 | 统一端样式与基础视觉组件 | 未选 |
+| app-cli | 33 | 命令行运维与独立发行入口，直接引用 Windows 库 | 未选 |
+| app-ui | 64 | 旧 Windows GUI，对照业务入口 | 未选 |
+| finder-uninstall-extension | 1 | Finder 卸载请求转给主程序审查 | 未选 |
+| app-htcondor-installer | 1 | 独立计算节点安装器 | 未选 |
+| build-orchestrator | 1 | Windows 工具链校验与构建、发行分派 | 1 |
+| app-license-collector | 1 | Darwin 主程序及扩展依赖许可采集 | 1 |
+| app-macos-packager | 1 | macOS 应用包与辅助组件组装 | 1 |
+| app-linux-packager | 1 | Linux ELF 与资源打包 | 0，用例为空 |
+| app-macos-iso-packager | 1 | 从已有应用包制作 ISO | 未选 |
+
+- 统一端 features 目录含 15 个一级目录、300 个 .rs 文件。对照 `pages!`、`show_navigation`、macOS 分组和 `show_current_page`，定义与中央分派均为 36 个不同页面。排除 `Page::ALL` 后通用侧栏源码涵盖 36 个，按条件编译后 Windows 为 35 个，Linux 为 20 个，macOS 分组为 20 个。此项是静态路由核对。
+- 统计 `UnifiedApp` 结构体中以 `pending_` 开头的字段，共 85 个。按目录检索 `track_shutdown_worker` 的实际调用，集中在 Cleaner Plus 相关面板。另查 Windows 与 POSIX 运行器、Hosts 与归档独立线程的退出路径。
+- `git submodule status` 显示 android-cleanad 在 `730f8df696a988883c778733508f94b7673451c1`。Git 跟踪的 runtimes/backups/hosts 文件数为 0。未读取用户实际备份。
+
+### 本次执行的测试
+
+在临时 HOME 与 TMPDIR 下保留已有 Cargo 和 Rustup 工具缓存，运行下列 Rust 测试。Python 测试另行执行。
+
+```sh
+cargo test --offline --locked -j 6 \
+  -p app-core -p app-unified -p app-integration -p app-macos-packager \
+  -p app-linux-packager -p app-license-collector -p app-android-backup \
+  -p app-platform-posix -p app-agent -p build-orchestrator \
+  --lib --bins --no-fail-fast --message-format short
+python3 -B scripts/release/test_verify_desktop_package.py
+```
+
+10 个包共计 551 项通过、0 失败、0 忽略，9 个包实际有测试。统一端有 5 个未使用函数警告，block 0.1.6 有未来兼容性提示。Python 验证脚本的 10 项用例全部通过。未执行全 workspace、文档测试或全平台本地编译。
+
+### 临时样本复现步骤
+
+在仓库外创建独立 Rust 调用程序，按源码路径加载当前业务模块，链接本机 Cargo test 产出的依赖。每组使用新的临时工作目录。以下为函数级观察，未添加持久测试，也未操作真实 GUI、系统 Hosts、用户文件或设备。
+
+| 项目 | 输入与步骤 | 观察结果 |
+| --- | --- | --- |
+| R14 正常对照 | 创建 sandbox 所需目录，指定 `OSXUTILITY_E2E_DIR`，在 `sandbox::install` 成功且备份目录断言为夹具子目录后，用 `127.0.0.1 localhost` 依次调用 `hosts::preview`、`apply`、`backups::list`、`Preview::load`、`restore` | 更新和恢复均成功，恢复后与原始 19 字节一致，并生成恢复前快照 |
+| R14 异常原件 | 同一流程分别以 0 字节和 7 字节 `invalid` 开始 | 两次更新均成功。快照均可载入，但分别报告空内容和首行映射错误，恢复拒绝，目标仍为更新后字节 |
+| R17 摘要不符 | 将夹具的更新前备份内容改成 `# test` 后重新列举、载入，再用修改前的预览尝试删除 | 名称仍在列表，打开和删除均报告 SHA-256 验证失败。未绕过保护 |
+| R15 长度对照 | 对内容为 `1111` 的 demo.txt 调用 `preview_compression_inputs`，再改成 `longer` 并执行 `compress_with_progress` | 拒绝过期计划，目标 ZIP 未创建 |
+| R15 等长改写 | 在同一计划下把 demo.txt 改成 `2222` 后压缩，重新打开 ZIP 检查首项 | 压缩成功，实测 ZIP 内容为 `2222` |
+| R15 替换 ZIP | 对上一步 ZIP 调用 `preview_with_password`，另建包含同名 4 字节 `3333` 的 ZIP 并替换原路径，使用原预览调用 `extract_with_password_progress` | 解压成功，实测输出为 `3333` |
+
+### 原生验证证据
+
+通过 [GitHub Actions 运行记录](https://github.com/Yumore/OSXUtility/actions/runs/53128898158)的 jobs API 核对 5 个任务的 head_sha、结论与包内 GUI 验证步骤。macOS x86_64 和 arm64、Linux x86_64 和 arm64、Windows x86_64 GNU 全部成功。该记录是源码基线已有运行，本次未推送或触发新工作流。
+
+[冒烟检查](../../scripts/release/verify_desktop_package.py#L107)包含 Overview、Scan、Hosts、Inputs、Preview 五个画面阶段和 ZIP 往返。[原生交互流程](../../runtimes/app-unified/src/features/platform/gui_e2e.rs#L72)有 48 步，另核对 3 次退格，涉及 Cleanup、Hosts、Archives。隔离替换和隔离回收不能证明系统级授权、DNS、真实回收站或管理员权限下的失败恢复。未测试安装、公证、真实硬件与线上模型服务。
+
+---
+
+## 早期基线与历史验证
 
 源码基线 `c5b17ddd3`，主机 `x86_64-apple-darwin`，Cargo 1.99.0，rustc 1.99.1。对应[问题与验收清单](../bugfixes/2026-12-20-module-risk-review.md)。
 
