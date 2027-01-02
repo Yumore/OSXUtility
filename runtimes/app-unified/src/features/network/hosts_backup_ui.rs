@@ -116,8 +116,10 @@ impl Panel {
                 .clicked()
             {
                 self.start(|| {
-                    backups::create()?;
-                    Ok(Response::Changed("hosts_backup_created", String::new()))
+                    Ok(match backups::create()? {
+                        None => Response::Changed("hosts_backup_created", String::new()),
+                        Some(reason) => Response::Changed("hosts_backup_archive_only", reason),
+                    })
                 });
             }
         });
@@ -128,7 +130,14 @@ impl Panel {
             ui.colored_label(app_material::error(), error);
         }
         if let Some((key, detail)) = &self.notice {
-            ui.colored_label(app_material::success(), t(key));
+            ui.colored_label(
+                if *key == "hosts_backup_archive_only" {
+                    app_material::warning()
+                } else {
+                    app_material::success()
+                },
+                t(key),
+            );
             if !detail.is_empty() {
                 ui.small(detail);
             }
@@ -152,13 +161,18 @@ impl Panel {
             if let Some(err) = &p.invalid {
                 ui.colored_label(app_material::error(), err);
             }
+            if let Some(err) = &p.original_error {
+                ui.colored_label(app_material::error(), err);
+            }
             if p.current_hash == p.backup_hash {
                 ui.label(t("hosts_backup_same"));
             }
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
-                        p.current_hash != p.backup_hash && p.invalid.is_none(),
+                        p.current_hash != p.backup_hash
+                            && p.invalid.is_none()
+                            && p.original_error.is_none(),
                         egui::Button::new(t("hosts_backup_replace")),
                     )
                     .e2e(Control::ReviewRestore)

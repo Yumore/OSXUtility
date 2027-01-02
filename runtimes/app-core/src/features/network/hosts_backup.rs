@@ -8,6 +8,86 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const WRITTEN_START: &str = "# AntiDefender Hosts begin";
+const WRITTEN_END: &str = "# AntiDefender Hosts end";
+pub const BLOCK_START: &str = "# fetch-github-hosts begin";
+pub const BLOCK_END: &str = "# fetch-github-hosts end";
+
+/// Use the same marker rules for rollback eligibility and integrity tracking.
+pub fn managed_block(content: &str) -> Result<Option<String>, String> {
+    let normalized = content
+        .trim_start_matches('\u{feff}')
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
+    let lines = normalized.split('\n').collect::<Vec<_>>();
+    let starts = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| matches!(*line, BLOCK_START | WRITTEN_START).then_some(index))
+        .collect::<Vec<_>>();
+    let ends = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| matches!(*line, BLOCK_END | WRITTEN_END).then_some(index))
+        .collect::<Vec<_>>();
+    if starts.is_empty() && ends.is_empty() {
+        return Ok(None);
+    }
+    if starts.len() != 1
+        || ends.len() != 1
+        || starts[0] >= ends[0]
+        || !matches!(
+            (lines[starts[0]], lines[ends[0]]),
+            (BLOCK_START, BLOCK_END) | (WRITTEN_START, WRITTEN_END)
+        )
+    {
+        return Err("Invalid managed block markers".into());
+    }
+    let block = lines[starts[0]..=ends[0]].join("\n");
+    Ok(Some(block))
+}
+
+pub fn validate(text: &str) -> Result<(), String> {
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty()
+        || text.contains([
+            '\u{202e}', '\u{202d}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+        ])
+        || text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
+    {
+        return Err("Empty Hosts backup or invalid control characters".into());
+    }
+    managed_block(text)?;
+    for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+        let mut parts = line.split('#').next().unwrap_or("").split_whitespace();
+        let Some(address) = parts.next() else {
+            continue;
+        };
+        let mut names = parts.peekable();
+        if address.parse::<std::net::IpAddr>().is_err()
+            || names.peek().is_none()
+            || names.any(|name| {
+                let name = name.strip_suffix('.').unwrap_or(name);
+                name.len() > 253
+                    || name.split('.').any(|label| {
+                        label.is_empty()
+                            || label.len() > 63
+                            || label.starts_with('-')
+                            || label.ends_with('-')
+                            || !label
+                                .chars()
+                                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+                    })
+            })
+        {
+            return Err(format!("Invalid Hosts mapping on line {}", i + 1));
+        }
+    }
+    Ok(())
+}
+
 static NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^hosts-[0-9]{16,22}-(manual|update|restore)-([0-9a-f]{64})\.bak$").unwrap()
 });

@@ -177,9 +177,10 @@ pub fn preview_hosts_update_from_entries(
     if original_bytes.len() > MAX_SOURCE_BYTES {
         return Err(AppError::new("本机 Hosts 文件超过 1 MiB，已停止读取。"));
     }
-    let document = decode_hosts(&original_bytes)?;
+    let document = recoverable_document(&original_bytes)?;
     let plan = plan_hosts_update(&document.text, &parsed_entries)?;
     let result_bytes = document.encode(&plan.result_text)?;
+    recoverable_document(&result_bytes)?;
     Ok(HostsUpdatePreview {
         source_label: source_label.to_owned(),
         hosts_path: hosts_path.display().to_string(),
@@ -310,9 +311,10 @@ impl HostsUpdateProvider for WindowsHostsUpdater {
         reject_reparse_point(&hosts_path)?;
         let original_bytes = fs::read(&hosts_path)
             .map_err(|error| AppError::new(format!("读取系统 Hosts 文件失败：{error}")))?;
-        let document = decode_hosts(&original_bytes)?;
+        let document = recoverable_document(&original_bytes)?;
         let plan = plan_hosts_update(&document.text, &entries)?;
         let result_bytes = document.encode(&plan.result_text)?;
+        recoverable_document(&result_bytes)?;
         Ok(HostsUpdatePreview {
             source_label: source_label.to_owned(),
             hosts_path: hosts_path.display().to_string(),
@@ -407,6 +409,16 @@ pub fn hosts_system_file() -> Result<PathBuf, AppError> {
     Ok(path)
 }
 
+fn recoverable_document(bytes: &[u8]) -> Result<HostsDocument, AppError> {
+    if bytes.len() > MAX_SOURCE_BYTES {
+        return Err(AppError::new("Hosts 文件超过 1 MiB，无法安全恢复。"));
+    }
+    let document = decode_hosts(bytes)?;
+    hosts_backup::validate(&document.text)
+        .map_err(|e| AppError::new(format!("Hosts 无法安全恢复，请先手动备份并修正内容。{e}")))?;
+    Ok(document)
+}
+
 pub fn decode_hosts_backup(bytes: &[u8]) -> Result<String, AppError> {
     Ok(decode_hosts(bytes)?.text)
 }
@@ -442,6 +454,8 @@ fn replace_checked(
         ));
     }
     let hosts_path = hosts_system_file()?;
+    recoverable_document(original_bytes)?;
+    recoverable_document(bytes)?;
     let original_attributes = get_file_attributes(&hosts_path)?;
     let original_hash = crate::sha256_bytes(original_bytes)?;
     let result_hash = crate::sha256_bytes(bytes)?;

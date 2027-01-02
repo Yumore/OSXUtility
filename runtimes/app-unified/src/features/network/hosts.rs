@@ -13,13 +13,9 @@ use std::process::Command;
 pub(crate) mod backups;
 #[path = "isolated_hosts.rs"]
 mod isolated;
-use app_core::hosts_backup::{self, Kind};
+use app_core::hosts_backup::{self, Kind, BLOCK_END, BLOCK_START};
 
 pub const SOURCE_URL: &str = "https://hosts.gitcdn.top/hosts.txt";
-const WRITTEN_START: &str = "# AntiDefender Hosts begin";
-const WRITTEN_END: &str = "# AntiDefender Hosts end";
-const BLOCK_START: &str = "# fetch-github-hosts begin";
-const BLOCK_END: &str = "# fetch-github-hosts end";
 #[cfg(target_os = "macos")]
 const LEGACY_MACOS_PREFERENCES_DOMAIN: &str = "com.yumore.OSXUtility";
 #[cfg(target_os = "macos")]
@@ -215,11 +211,13 @@ fn preview_bytes(
     let entries = parse_hosts_source(body.as_bytes(), &body).map_err(|error| error.to_string())?;
     let current = std::str::from_utf8(original)
         .map_err(|_| "Current Hosts file is not valid UTF-8.".to_owned())?;
+    backups::check_original(original)?;
     let plan = plan_hosts_update(current, &entries).map_err(|error| error.to_string())?;
     let result_bytes = plan.result_text.into_bytes();
     if result_bytes.len() > MAX_SOURCE_BYTES {
         return Err("Updated Hosts file would exceed 1 MiB.".to_owned());
     }
+    hosts_backup::validate(std::str::from_utf8(&result_bytes).map_err(|e| e.to_string())?)?;
     Ok(HostsUpdatePreview {
         source_label: "GitHub hosts".to_owned(),
         hosts_path: path.display().to_string(),
@@ -290,33 +288,11 @@ fn hash(bytes: &[u8]) -> String {
 fn managed_block_fingerprint(bytes: &[u8]) -> Result<ManagedBlockFingerprint, String> {
     let content =
         std::str::from_utf8(bytes).map_err(|_| "Hosts file is not valid UTF-8.".to_owned())?;
-    let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
-    let lines = normalized.split('\n').collect::<Vec<_>>();
-    let starts = lines
-        .iter()
-        .enumerate()
-        .filter_map(|(index, line)| matches!(*line, BLOCK_START | WRITTEN_START).then_some(index))
-        .collect::<Vec<_>>();
-    let ends = lines
-        .iter()
-        .enumerate()
-        .filter_map(|(index, line)| matches!(*line, BLOCK_END | WRITTEN_END).then_some(index))
-        .collect::<Vec<_>>();
-    if starts.is_empty() && ends.is_empty() {
-        return Ok(ManagedBlockFingerprint::Missing);
-    }
-    if starts.len() != 1
-        || ends.len() != 1
-        || starts[0] >= ends[0]
-        || !matches!(
-            (lines[starts[0]], lines[ends[0]]),
-            (BLOCK_START, BLOCK_END) | (WRITTEN_START, WRITTEN_END)
-        )
-    {
-        return Ok(ManagedBlockFingerprint::Invalid);
-    }
-    let block = lines[starts[0]..=ends[0]].join("\n");
-    Ok(ManagedBlockFingerprint::Present(hash(block.as_bytes())))
+    Ok(match hosts_backup::managed_block(content) {
+        Ok(Some(block)) => ManagedBlockFingerprint::Present(hash(block.as_bytes())),
+        Ok(None) => ManagedBlockFingerprint::Missing,
+        Err(_) => ManagedBlockFingerprint::Invalid,
+    })
 }
 
 fn saved_fingerprints() -> Result<Vec<String>, String> {
@@ -502,6 +478,8 @@ fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
 // Both updates and restores take a verified recovery snapshot before replacing the target.
 // Windows production uses ReplaceFileW and the native provider's attribute rollback.
 fn commit(original: &[u8], result: &[u8], kind: Kind) -> Result<String, String> {
+    backups::check_original(original)?;
+    hosts_backup::validate(std::str::from_utf8(result).map_err(|e| e.to_string())?)?;
     let backup = hosts_backup::save(&backups::directory()?, kind, original)?;
     if let Some(root) = sandbox::root() {
         isolated::replace(&sandbox::directory(root)?, original, result)?;

@@ -1,5 +1,6 @@
 //! Restore plans bind the selected file, system target and both byte snapshots.
-use super::{hash, managed_block_fingerprint, read_hosts, sandbox, ManagedBlockFingerprint};
+use super::{hash, read_hosts, sandbox};
+use app_core::hosts_backup::validate;
 use app_core::hosts_backup::{self, Entry, Kind};
 use std::path::{Path, PathBuf};
 
@@ -47,10 +48,14 @@ pub(crate) fn list() -> Result<Vec<Entry>, String> {
     hosts_backup::list(&directory()?)
 }
 
-pub(crate) fn create() -> Result<(), String> {
+pub(crate) fn create() -> Result<Option<String>, String> {
     let bytes = read_hosts(&target()?)?;
     hosts_backup::save(&directory()?, Kind::Manual, &bytes)?;
-    Ok(())
+    Ok(decode(&bytes).and_then(|text| validate(&text)).err())
+}
+
+pub(super) fn check_original(bytes: &[u8]) -> Result<(), String> {
+    decode(bytes).and_then(|text| validate(&text)).map_err(|reason| format!("Current Hosts cannot be restored. Save a manual copy and fix the original before replacing it. {reason}"))
 }
 
 fn decode(bytes: &[u8]) -> Result<String, String> {
@@ -64,51 +69,6 @@ fn decode(bytes: &[u8]) -> Result<String, String> {
     }
 }
 
-fn validate(text: &str) -> Result<(), String> {
-    if text.trim().is_empty()
-        || text.contains([
-            '\u{202e}', '\u{202d}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
-        ])
-        || text
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\t' | '\n' | '\r'))
-    {
-        return Err("Empty Hosts backup or invalid control characters".into());
-    }
-    if matches!(
-        managed_block_fingerprint(text.as_bytes())?,
-        ManagedBlockFingerprint::Invalid
-    ) {
-        return Err("Invalid managed block markers".into());
-    }
-    for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
-        let mut parts = line.split('#').next().unwrap_or("").split_whitespace();
-        let Some(address) = parts.next() else {
-            continue;
-        };
-        let mut names = parts.peekable();
-        if address.parse::<std::net::IpAddr>().is_err()
-            || names.peek().is_none()
-            || names.any(|name| {
-                let name = name.strip_suffix('.').unwrap_or(name);
-                name.len() > 253
-                    || name.split('.').any(|label| {
-                        label.is_empty()
-                            || label.len() > 63
-                            || label.starts_with('-')
-                            || label.ends_with('-')
-                            || !label
-                                .chars()
-                                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
-                    })
-            })
-        {
-            return Err(format!("Invalid Hosts mapping on line {}", i + 1));
-        }
-    }
-    Ok(())
-}
-
 #[derive(Clone)]
 pub(crate) struct Preview {
     pub entry: Entry,
@@ -120,6 +80,7 @@ pub(crate) struct Preview {
     pub backup_hash: String,
     pub text: String,
     pub invalid: Option<String>,
+    pub original_error: Option<String>,
 }
 
 impl Preview {
@@ -141,6 +102,7 @@ impl Preview {
             entry,
             target: path.to_owned(),
             directory: dir.to_owned(),
+            original_error: check_original(&current).err(),
             current_hash: hash(&current),
             backup_hash: hash(&bytes),
             current,
@@ -166,6 +128,7 @@ impl Preview {
         {
             return Err("Hosts or selected backup changed. Refresh the preview.".into());
         }
+        check_original(&self.current)?;
         validate(&decode(&self.bytes)?)
     }
 
@@ -210,11 +173,41 @@ mod tests {
         if std::env::var_os("OSXUTILITY_BACKUP_TEST_CHILD").is_some() {
             sandbox::install().unwrap();
             assert!(sandbox::root().is_some());
+            let path = target().unwrap();
+            let fingerprint = path.with_file_name("fingerprint");
+            for invalid in [
+                b"".as_slice(),
+                b"  \r\n",
+                b"invalid",
+                b"# AntiDefender Hosts begin",
+            ] {
+                fs::write(&path, invalid).unwrap();
+                assert!(crate::hosts::preview().is_err());
+                assert!(super::super::commit(invalid, OLD, Kind::Update).is_err());
+                assert_eq!(fs::read(&path).unwrap(), invalid);
+                assert!(list().unwrap().is_empty());
+                assert!(!fingerprint.exists());
+                assert!(create().unwrap().is_some());
+                let copy = Preview::load(list().unwrap().pop().unwrap()).unwrap();
+                assert!(copy.invalid.is_some());
+                assert_eq!(copy.bytes, invalid);
+                copy.delete().unwrap();
+            }
+            fs::write(&path, OLD).unwrap();
             let update = crate::hosts::preview().unwrap();
             crate::hosts::apply(&update).unwrap();
             assert!(crate::hosts::apply(&update).is_err());
             let entry = list().unwrap().pop().unwrap();
             assert_eq!(entry.kind, Kind::Update);
+            let digest = fs::read(&fingerprint).unwrap();
+            fs::write(&path, b"invalid").unwrap();
+            let blocked = Preview::load(entry.clone()).unwrap();
+            assert!(blocked.original_error.is_some());
+            assert!(blocked.restore().is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"invalid");
+            assert_eq!(fs::read(&fingerprint).unwrap(), digest);
+            assert_eq!(list().unwrap().len(), 1);
+            fs::write(&path, &update.result_bytes).unwrap();
             let plan = Preview::load(entry).unwrap();
             plan.restore().unwrap();
             assert!(plan.restore().is_err());
@@ -228,7 +221,7 @@ mod tests {
                 hosts_backup::load(&directory().unwrap(), &rollback.name).unwrap(),
                 update.result_bytes
             );
-            create().unwrap();
+            assert!(create().unwrap().is_none());
             let manual = list()
                 .unwrap()
                 .into_iter()
@@ -267,6 +260,27 @@ mod tests {
                 .len(),
             2
         );
+    }
+
+    #[test]
+    fn recovery_accepts_native_encoding_and_rejects_empty_bom() {
+        assert!(check_original(b"\xef\xbb\xbf127.0.0.1 localhost\r\n").is_ok());
+        assert!(check_original(b"\xef\xbb\xbf  ").is_err());
+        #[cfg(windows)]
+        for big in [true, false] {
+            let bytes: Vec<_> = "\u{feff}::1 localhost\r\n"
+                .encode_utf16()
+                .flat_map(|c| {
+                    if big {
+                        c.to_be_bytes()
+                    } else {
+                        c.to_le_bytes()
+                    }
+                })
+                .collect();
+            assert!(check_original(&bytes).is_ok());
+            assert!(check_original(&bytes[..2]).is_err());
+        }
     }
 
     #[test]

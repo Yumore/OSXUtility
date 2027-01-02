@@ -6891,6 +6891,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "hosts_backup_manual" => ["手动备份", "手動備份", "Manual"],
         "hosts_backup_update" => ["更新前", "更新前", "Before update"],
         "hosts_backup_restore" => ["恢复前", "還原前", "Before restore"],
+        "hosts_backup_archive_only" => ["仅已存档，无法恢复", "僅已存檔，無法還原", "Archived only. Cannot restore this copy."],
         "hosts_backup_created" => ["已备份当前 Hosts", "已備份目前的 Hosts", "Current Hosts backed up"],
         "hosts_backup_deleted" => ["已删除所选备份", "已刪除所選備份", "Selected backup deleted"],
         "hosts_backup_warning" => ["旧备份没有历史摘要，请核实来源和内容。", "舊備份沒有歷史摘要，請核實來源和內容。", "No historical digest. Verify the source and contents of this legacy backup."],
