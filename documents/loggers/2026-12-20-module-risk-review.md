@@ -6,6 +6,10 @@
 
 在临时 HOME 和 TMPDIR 下执行 `cargo test --offline --locked -j 6 -p app-unified --bin osxutility-unified hosts::`，Intel macOS 10 项通过。子进程专用 sandbox 验证空白、非法行、残缺标记阻止覆盖，原件及指纹不变，手动原件可归档，正常更新和反向恢复逐字节一致。Windows 编码用例由原生任务执行。
 
+### R15
+
+Intel macOS 使用与 R14 相同的测试目标，追加 `-- archives:: hosts:: --test-threads=1`，合计 17 项通过。覆盖等长改写、替换归档、压缩读取时内容变化、文件与目录竞争、短写、取消和正常往返。短写用有限容量的内存写入器模拟，未填满真实磁盘。
+
 ## 2027-01-02 全工程复核
 
 本次查验的源码提交为 `df7ccf6c841acda7dc335ba2a0f46bffb6375a98`，本机为 x86_64-apple-darwin，rustc 1.99.1，Cargo 1.99.0。对应[业务地图](../demands/2026-12-13-工程业务逻辑总览.md)与[当前问题及验收条件](../bugfixes/2026-12-20-module-risk-review.md)。下方另有历史记录，文件数、测试数以各次基线为准。

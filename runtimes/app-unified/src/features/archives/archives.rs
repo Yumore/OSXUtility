@@ -8,9 +8,7 @@ use flate2::Compression;
 use hadris_iso::file::EntryType as IsoEntryType;
 use hadris_iso::read::{DirEntry as IsoDirEntry, IsoImage};
 use lz4_flex::frame::FrameDecoder;
-use lzma_rust2::{
-    Action as LzipAction, LzipStream, LzmaReader, Status as LzipStatus, XzReader,
-};
+use lzma_rust2::{Action as LzipAction, LzipStream, LzmaReader, Status as LzipStatus, XzReader};
 use rars::{
     ArchiveReadOptions as RarReadOptions, ArchiveReader as RarArchiveReader, ReadCancellation,
 };
@@ -37,6 +35,9 @@ mod apple_archive;
 #[cfg(target_os = "macos")]
 #[path = "default_handler_macos.rs"]
 pub(crate) mod default_handler_macos;
+#[path = "verified_io.rs"]
+mod verified_io;
+use verified_io::{fingerprint, CheckedReader, Fingerprint};
 #[path = "wim.rs"]
 mod wim;
 
@@ -392,9 +393,18 @@ pub struct ArchivePreview {
     wim: Option<wim::Plan>,
     apple_archive: Option<apple_archive::Plan>,
     rar_volumes: Vec<PathBuf>,
+    fingerprints: Vec<Fingerprint>,
 }
 
 impl ArchivePreview {
+    fn inputs(&self) -> &[PathBuf] {
+        if self.rar_volumes.is_empty() {
+            std::slice::from_ref(&self.source)
+        } else {
+            &self.rar_volumes
+        }
+    }
+
     pub fn has_zip_aes_encryption(&self) -> bool {
         self.requires_password && self.format == ArchiveFormat::Zip
     }
@@ -488,6 +498,7 @@ enum CompressionEntry {
     Directory(String),
     File {
         path: PathBuf,
+        digest: Fingerprint,
         name: String,
         size: u64,
     },
@@ -501,14 +512,15 @@ fn preview_compression(
     preview_compression_inputs(&[PathBuf::from(path)], format)
 }
 
-pub fn preview_compression_inputs(
+#[cfg(test)]
+fn preview_compression_inputs(
     paths: &[PathBuf],
     format: CompressionFormat,
 ) -> Result<CompressionPreview, String> {
     preview_compression_inputs_with_cancel(paths, format, None)
 }
 
-fn preview_compression_inputs_with_cancel(
+pub(crate) fn preview_compression_inputs_with_cancel(
     paths: &[PathBuf],
     format: CompressionFormat,
     cancel: Option<&CancellationToken>,
@@ -615,6 +627,7 @@ fn preview_compression_inputs_with_cancel(
                     .ok_or("Compression input exceeds 100 GiB.")?;
                 file_count += 1;
                 entries.push(CompressionEntry::File {
+                    digest: fingerprint(&current, cancel, io::sink())?,
                     path: current,
                     name: archive_name,
                     size: metadata.len(),
@@ -725,36 +738,15 @@ pub fn compress_with_progress(
     if prepared.output.exists() {
         return Err("Archive output already exists; choose another name.".to_owned());
     }
-    let output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&prepared.output)
-        .map_err(|error| format!("Could not create archive output: {error}"))?;
+    let stage = verified_io::staging(&output_parent)?;
+    let path = stage.path().join("payload");
+    let output = create_private_exclusive_file(&path).map_err(|e| e.to_string())?;
     progress.set_message("Compressing archive...");
-    let result = match prepared.format {
+    match prepared.format {
         CompressionFormat::Zip => write_zip(output, &prepared.entries, &mut progress),
         CompressionFormat::TarGz => write_tar_gz(output, &prepared.entries, &mut progress),
-    };
-    let result = if cancel.is_cancelled() {
-        Err("Archive creation cancelled by user.".to_owned())
-    } else {
-        result
-    };
-    if let Err(error) = result {
-        let cleanup = fs::remove_file(&prepared.output);
-        let error = if cancel.is_cancelled() {
-            "Archive creation cancelled by user.".to_owned()
-        } else {
-            error
-        };
-        return Err(match cleanup {
-            Ok(()) => error,
-            Err(cleanup_error) => format!(
-                "{error} Could not remove incomplete archive at {}: {cleanup_error}",
-                prepared.output.display()
-            ),
-        });
-    }
+    }?;
+    verified_io::publish(&path, &prepared.output, &cancel)?;
     progress.finish();
     Ok(format!(
         "Compressed {} files to {}",
@@ -793,18 +785,8 @@ fn write_tar_gz(
                     .append_data(&mut header, name, io::empty())
                     .map_err(|error| format!("Could not add directory {name}: {error}"))?
             }
-            CompressionEntry::File { path, .. } => {
-                let source = File::open(path)
-                    .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
-                let metadata = source
-                    .metadata()
-                    .map_err(|error| format!("Could not inspect {}: {error}", path.display()))?;
-                if !metadata.is_file() || metadata.len() != size {
-                    return Err(format!(
-                        "Input changed during compression: {}",
-                        path.display()
-                    ));
-                }
+            CompressionEntry::File { path, digest, .. } => {
+                let source = CheckedReader::open(path, size)?;
                 let mut source = ProgressReader {
                     reader: source,
                     progress,
@@ -812,6 +794,7 @@ fn write_tar_gz(
                 archive
                     .append_data(&mut header, name, &mut source)
                     .map_err(|error| format!("Could not add file {name}: {error}"))?;
+                source.reader.verify(digest)?;
             }
         }
     }
@@ -848,19 +831,24 @@ fn write_zip(
                     .add_directory(name, options)
                     .map_err(|error| format!("Could not add directory {name}: {error}"))?;
             }
-            CompressionEntry::File { path, name, size } => {
+            CompressionEntry::File {
+                path,
+                name,
+                size,
+                digest,
+            } => {
                 progress.set_message(format!("Compressing {name}"));
                 archive
                     .start_file(name, options)
                     .map_err(|error| format!("Could not add file {name}: {error}"))?;
-                let source = File::open(path)
-                    .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+                let source = CheckedReader::open(path, *size)?;
                 let mut source = ProgressReader {
                     reader: source,
                     progress,
                 };
                 let copied = io::copy(&mut source, &mut archive)
                     .map_err(|error| format!("Could not compress {}: {error}", path.display()))?;
+                source.reader.verify(digest)?;
                 if copied != *size {
                     return Err(format!(
                         "Input changed during compression: {}",
@@ -903,10 +891,6 @@ fn compression_entry_name(parent: &Path, path: &Path) -> Result<String, String> 
 #[cfg(test)]
 pub fn preview(path: &str) -> Result<ArchivePreview, String> {
     preview_with_cancel_and_password(path, None, &[])
-}
-
-pub fn preview_with_password(path: &str, password: &str) -> Result<ArchivePreview, String> {
-    preview_with_cancel_and_password(path, None, password.as_bytes())
 }
 
 pub(crate) fn supports_archive_path(path: &Path) -> bool {
@@ -975,7 +959,21 @@ fn archive_format(path: &Path) -> Option<ArchiveFormat> {
     )
 }
 
-fn preview_with_cancel_and_password(
+pub(crate) fn preview_with_cancel_and_password(
+    path: &str,
+    cancel: Option<&CancellationToken>,
+    password: &[u8],
+) -> Result<ArchivePreview, String> {
+    let mut plan = inspect_archive(path, cancel, password)?;
+    plan.fingerprints = plan
+        .inputs()
+        .iter()
+        .map(|p| fingerprint(p, cancel, io::sink()))
+        .collect::<Result<_, _>>()?;
+    Ok(plan)
+}
+
+fn inspect_archive(
     path: &str,
     cancel: Option<&CancellationToken>,
     password: &[u8],
@@ -1011,6 +1009,7 @@ fn preview_with_cancel_and_password(
                 wim: Some(wim),
                 apple_archive: None,
                 rar_volumes: Vec::new(),
+                fingerprints: Vec::new(),
             })
         }
         ArchiveFormat::AppleArchive => {
@@ -1025,6 +1024,7 @@ fn preview_with_cancel_and_password(
                 wim: None,
                 apple_archive: Some(apple_archive),
                 rar_volumes: Vec::new(),
+                fingerprints: Vec::new(),
             })
         }
         ArchiveFormat::Iso => preview_iso(source, cancel),
@@ -1267,6 +1267,7 @@ fn preview_sevenz(
         wim: None,
         apple_archive: None,
         rar_volumes: Vec::new(),
+        fingerprints: Vec::new(),
     })
 }
 
@@ -1768,6 +1769,7 @@ fn preview_rar(
         wim: None,
         apple_archive: None,
         rar_volumes,
+        fingerprints: Vec::new(),
     })
 }
 
@@ -1786,6 +1788,7 @@ fn preview_iso(
         wim: None,
         apple_archive: None,
         rar_volumes: Vec::new(),
+        fingerprints: Vec::new(),
     })
 }
 
@@ -2053,6 +2056,7 @@ fn preview_single_stream<R: Read>(
         wim: None,
         apple_archive: None,
         rar_volumes: Vec::new(),
+        fingerprints: Vec::new(),
     })
 }
 
@@ -2331,6 +2335,7 @@ fn preview_zip(
         wim: None,
         apple_archive: None,
         rar_volumes: Vec::new(),
+        fingerprints: Vec::new(),
     })
 }
 
@@ -2415,6 +2420,7 @@ fn preview_tar(
         wim: None,
         apple_archive: None,
         rar_volumes: Vec::new(),
+        fingerprints: Vec::new(),
     })
 }
 
@@ -2585,21 +2591,6 @@ pub fn extract_with_password_progress(
         shared,
     );
     let password = password.as_bytes();
-    let current = preview_with_cancel_and_password(
-        &prepared.source.to_string_lossy(),
-        Some(&cancel),
-        password,
-    )?;
-    check_cancelled(Some(&cancel))?;
-    if current.entries != prepared.entries
-        || current.declared_bytes != prepared.declared_bytes
-        || current.requires_password != prepared.requires_password
-        || current.wim != prepared.wim
-        || current.apple_archive != prepared.apple_archive
-        || current.rar_volumes != prepared.rar_volumes
-    {
-        return Err("Archive contents changed since preview; preview it again.".to_owned());
-    }
     let output_parent = prepared
         .output_dir
         .parent()
@@ -2615,31 +2606,49 @@ pub fn extract_with_password_progress(
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(format!("Could not inspect extraction folder: {error}")),
     }
-    fs::create_dir(&prepared.output_dir)
-        .map_err(|error| format!("Could not create extraction folder: {error}"))?;
+    let stage = verified_io::staging(output_parent)?;
+    let inputs = stage.path().join("inputs");
+    create_private_temp_directory(&inputs).map_err(|e| e.to_string())?;
+    progress.set_message("Verifying archive content...");
+    let changed = "Archive contents changed since preview; preview it again.";
+    if prepared.inputs().len() != prepared.fingerprints.len() {
+        return Err(changed.into());
+    }
+    // Some codecs reopen paths or seek repeatedly. Only give them the verified copies,
+    // retaining original names for single-stream formats and multi-volume RAR.
+    for (path, digest) in prepared.inputs().iter().zip(&prepared.fingerprints) {
+        let copy = inputs.join(path.file_name().ok_or(changed)?);
+        let output = create_private_exclusive_file(&copy).map_err(|e| e.to_string())?;
+        if fingerprint(path, Some(&cancel), output)? != *digest {
+            return Err(changed.into());
+        }
+    }
+    let source = inputs.join(prepared.source.file_name().ok_or(changed)?);
+    let mut current = inspect_archive(source.to_str().ok_or(changed)?, Some(&cancel), password)?;
+    if current.format != prepared.format
+        || current.entries != prepared.entries
+        || current.declared_bytes != prepared.declared_bytes
+        || current.requires_password != prepared.requires_password
+        || current.wim != prepared.wim
+        || current.apple_archive != prepared.apple_archive
+        || !current
+            .inputs()
+            .iter()
+            .map(|p| p.file_name())
+            .eq(prepared.inputs().iter().map(|p| p.file_name()))
+    {
+        return Err(changed.into());
+    }
+    check_cancelled(Some(&cancel))?;
+    current.output_dir = stage.path().join("output");
+    create_private_temp_directory(&current.output_dir).map_err(|e| e.to_string())?;
     progress.set_message("Extracting archive...");
-    if let Err(error) = extract_into(
-        prepared,
+    extract_into(
+        &current,
         &mut progress,
         (!password.is_empty()).then_some(password),
-    ) {
-        if cancel.is_cancelled() {
-            return Err(format!(
-                "Archive extraction cancelled. Partial output may remain in {}.",
-                prepared.output_dir.display()
-            ));
-        }
-        return Err(format!(
-            "{error} Partial output may remain in {}",
-            prepared.output_dir.display()
-        ));
-    }
-    if cancel.is_cancelled() {
-        return Err(format!(
-            "Archive extraction cancelled. Partial output may remain in {}.",
-            prepared.output_dir.display()
-        ));
-    }
+    )?;
+    verified_io::publish(&current.output_dir, &prepared.output_dir, &cancel)?;
     progress.finish();
     Ok(format!(
         "Extracted {} entries to {}",
@@ -3398,6 +3407,102 @@ mod tests {
     use std::io::Write;
     use tar::{Builder, EntryType, Header};
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn rejects_equal_length_edits_and_replaced_archives() {
+        for format in [CompressionFormat::Zip, CompressionFormat::TarGz] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().canonicalize().unwrap();
+            let path = root.join("demo.txt");
+            fs::write(&path, b"1111").unwrap();
+            let plan = preview_compression(&path.to_string_lossy(), format).unwrap();
+            fs::write(&path, b"2222").unwrap();
+            assert!(compress(&plan).unwrap_err().contains("changed"));
+            assert!(!plan.output.exists());
+
+            let plan = preview_compression(&path.to_string_lossy(), format).unwrap();
+            compress(&plan).unwrap();
+            let old = preview(&plan.output.to_string_lossy()).unwrap();
+            fs::write(&path, b"3333").unwrap();
+            let replacement = preview_compression(&path.to_string_lossy(), format).unwrap();
+            compress(&replacement).unwrap();
+            fs::remove_file(&plan.output).unwrap();
+            fs::rename(&replacement.output, &plan.output).unwrap();
+            assert!(extract(&old).unwrap_err().contains("changed"));
+            assert!(!old.output_dir.exists());
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+            let fresh = preview(&plan.output.to_string_lossy()).unwrap();
+            extract(&fresh).unwrap();
+            assert_eq!(
+                fs::read(fresh.output_dir.join("demo.txt")).unwrap(),
+                b"3333"
+            );
+        }
+    }
+
+    #[test]
+    fn staging_rejects_late_destination_and_cancellation() {
+        use super::verified_io::{publish, staging};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        for directory in [true, false] {
+            let stage = staging(&root).unwrap();
+            let payload = stage.path().join("payload");
+            let target = root.join("existing");
+            if directory {
+                fs::create_dir(&payload).unwrap();
+                fs::create_dir(&target).unwrap();
+            } else {
+                fs::write(&payload, b"new").unwrap();
+                fs::write(&target, b"keep").unwrap();
+            }
+            let cancel = super::CancellationToken::default();
+            assert!(publish(&payload, &target, &cancel).is_err());
+            if directory {
+                fs::remove_dir(&target).unwrap();
+            } else {
+                assert_eq!(fs::read(&target).unwrap(), b"keep");
+                fs::remove_file(&target).unwrap();
+            }
+            cancel.cancel();
+            assert!(publish(&payload, &target, &cancel).is_err());
+            drop(stage);
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn failed_or_cancelled_staging_keeps_source_and_destination_intact() {
+        use super::verified_io::{fingerprint, staging};
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let input = root.join("sample");
+        fs::write(&input, b"preserve").unwrap();
+        let stage = staging(&root).unwrap();
+        // A short writer reproduces the write error without filling the disk.
+        let mut short = [0u8; 2];
+        assert!(fingerprint(&input, None, &mut short[..]).is_err());
+        let cancel = super::CancellationToken::default();
+        cancel.cancel();
+        let copy = fs::File::create(stage.path().join("copy")).unwrap();
+        assert!(fingerprint(&input, Some(&cancel), copy).is_err());
+        drop(stage);
+        assert_eq!(fs::read(&input).unwrap(), b"preserve");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn verifies_bytes_consumed_by_the_compressor() {
+        use super::verified_io::{fingerprint, CheckedReader};
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().canonicalize().unwrap().join("source");
+        fs::write(&file, b"before").unwrap();
+        let expected = fingerprint(&file, None, std::io::sink()).unwrap();
+        let mut reader = CheckedReader::open(&file, 6).unwrap();
+        fs::write(&file, b"edited").unwrap();
+        std::io::copy(&mut reader, &mut std::io::sink()).unwrap();
+        assert!(reader.verify(&expected).is_err());
+    }
 
     #[test]
     fn extracts_nested_file_and_rejects_parent_traversal() {

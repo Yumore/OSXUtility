@@ -412,7 +412,11 @@ fn install_payload(
         PackageFormat::Archive => {
             let archive_source = prepare_tar_source(source, workspace, &cancel, &events)?;
             let archive_path = path_string(&archive_source)?;
-            let mut preview = crate::archives::preview_with_password(&archive_path, "")?;
+            let mut preview = crate::archives::preview_with_cancel_and_password(
+                &archive_path,
+                Some(&cancel),
+                &[],
+            )?;
             if preview.requires_password {
                 return Err(
                     "Encrypted release archives are not supported for automatic installation."

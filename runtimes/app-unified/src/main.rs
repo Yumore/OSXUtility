@@ -5620,9 +5620,11 @@ impl UnifiedApp {
         let path = self.archive_path.clone();
         let password = self.archive_password.clone();
         let language_id = self.preferences.language;
-        let mut task = self.activity_task_handle.begin(
+        let cancel = archives::CancellationToken::default();
+        let mut task = self.activity_task_handle.begin_cancellable(
             language::text(language_id, "activity_task_archive_preview"),
             language::text(language_id, "nav_archives"),
+            cancel.clone(),
         );
         task.progress(
             language::text(language_id, "activity_task_archive_preview_stage"),
@@ -5632,7 +5634,11 @@ impl UnifiedApp {
         );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(archives::preview_with_password(&path, &password));
+            let _ = sender.send(archives::preview_with_cancel_and_password(
+                &path,
+                Some(&cancel),
+                password.as_bytes(),
+            ));
         });
         self.archive_preview = None;
         self.archive_notice = None;
@@ -5703,9 +5709,11 @@ impl UnifiedApp {
         };
         let format = self.compression_format;
         let language_id = self.preferences.language;
-        let mut task = self.activity_task_handle.begin(
+        let cancel = archives::CancellationToken::default();
+        let mut task = self.activity_task_handle.begin_cancellable(
             language::text(language_id, "activity_task_compression_preview"),
             language::text(language_id, "nav_archives"),
+            cancel.clone(),
         );
         task.progress(
             language::text(language_id, "activity_task_compression_preview_stage"),
@@ -5719,7 +5727,11 @@ impl UnifiedApp {
         );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(archives::preview_compression_inputs(&paths, format));
+            let _ = sender.send(archives::preview_compression_inputs_with_cancel(
+                &paths,
+                format,
+                Some(&cancel),
+            ));
         });
         self.compression_preview = None;
         self.compression_notice = None;
