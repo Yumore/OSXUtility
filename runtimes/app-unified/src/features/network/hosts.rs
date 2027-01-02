@@ -55,6 +55,17 @@ enum ManagedBlockFingerprint {
     Present(String),
 }
 
+pub(crate) fn review_interrupted_write(expected: Option<&str>) -> Result<String, String> {
+    let outcome = match expected {
+        Some(digest) if hash(&read_hosts(&backups::target()?)?) == digest => {
+            "Hosts matches the intended bytes."
+        }
+        Some(_) => "Hosts differs from the intended bytes.",
+        None => "Review the Hosts backup list.",
+    };
+    Ok(format!("{outcome} {}", inspect_integrity()?.status.label()))
+}
+
 pub fn inspect_integrity() -> Result<IntegrityReport, String> {
     let (hosts_path, original) = if let Some(root) = sandbox::root() {
         let path = sandbox::directory(root)?.join("hosts");

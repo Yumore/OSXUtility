@@ -161,6 +161,7 @@ impl Drop for ActiveRunGuard {
 /// Consumes scheduler triggers on the UI event loop and runs Kudu workflows in one worker.
 /// Each step is re-authorized by the scheduler before its scan and again before a mutation.
 pub struct KuduScheduleRunnerServices {
+    pub workers: crate::shutdown::Workers,
     pub runtime: Arc<WindowsKuduScheduleRuntimeProvider>,
     pub system_cleaner: Arc<dyn KuduSystemCleanerProvider>,
     pub registry_cleaner: Arc<dyn KuduRegistryCleanerProvider>,
@@ -173,6 +174,7 @@ pub struct KuduScheduleRunnerServices {
 }
 
 pub struct KuduScheduleRunner {
+    workers: crate::shutdown::Workers,
     runtime: Arc<WindowsKuduScheduleRuntimeProvider>,
     system_cleaner: Arc<dyn KuduSystemCleanerProvider>,
     registry_cleaner: Arc<dyn KuduRegistryCleanerProvider>,
@@ -191,6 +193,7 @@ pub struct KuduScheduleRunner {
 impl KuduScheduleRunner {
     pub fn new(services: KuduScheduleRunnerServices) -> Self {
         Self {
+            workers: services.workers,
             runtime: services.runtime,
             system_cleaner: services.system_cleaner,
             registry_cleaner: services.registry_cleaner,
@@ -314,99 +317,98 @@ impl KuduScheduleRunner {
         let history = Arc::clone(&self.history);
         let busy = Arc::clone(&self.busy);
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let mut guard = ActiveRunGuard {
-                runtime: Arc::clone(&runtime),
-                schedule_id: trigger.schedule_id.clone(),
-                run_id: trigger.run_id.clone(),
-                busy,
-                completed: false,
-            };
-            let started = Instant::now();
-            let mut summary = RunSummary::new();
-            let task_context = ScheduleTaskContext {
-                runtime: runtime.as_ref(),
-                system_cleaner: system_cleaner.as_ref(),
-                registry_cleaner: registry_cleaner.as_ref(),
-                recycle_bin: recycle_bin.as_ref(),
-                driver_manager: driver_manager.as_ref(),
-                software_updater: software_updater.as_ref(),
-                cve_scanner: cve_scanner.as_ref(),
-                settings: settings.as_ref(),
-                history: history.as_ref(),
-                cancellation: &cancellation,
-            };
-            for task in &trigger.tasks {
-                if cancellation.is_cancelled() {
-                    summary.status = if summary.started_tasks.is_empty() {
-                        KuduScheduleCompletionStatus::Deferred
-                    } else {
-                        KuduScheduleCompletionStatus::Partial
-                    };
-                    break;
-                }
-                match runtime.authorize_step(&trigger.schedule_id, &trigger.run_id) {
-                    Ok(authorization) if authorization.allowed => {}
-                    Ok(authorization) => {
-                        let message = format!(
-                            "条件或计划定义发生变化（{:?}），停止后续步骤。",
-                            authorization.reason
-                        );
-                        if summary.started_tasks.is_empty() {
-                            summary.status = KuduScheduleCompletionStatus::Deferred;
+        self.workers
+            .spawn(crate::shutdown::Work::Schedule, move || {
+                let mut guard = ActiveRunGuard {
+                    runtime: Arc::clone(&runtime),
+                    schedule_id: trigger.schedule_id.clone(),
+                    run_id: trigger.run_id.clone(),
+                    busy,
+                    completed: false,
+                };
+                let started = Instant::now();
+                let mut summary = RunSummary::new();
+                let task_context = ScheduleTaskContext {
+                    runtime: runtime.as_ref(),
+                    system_cleaner: system_cleaner.as_ref(),
+                    registry_cleaner: registry_cleaner.as_ref(),
+                    recycle_bin: recycle_bin.as_ref(),
+                    driver_manager: driver_manager.as_ref(),
+                    software_updater: software_updater.as_ref(),
+                    cve_scanner: cve_scanner.as_ref(),
+                    settings: settings.as_ref(),
+                    history: history.as_ref(),
+                    cancellation: &cancellation,
+                };
+                for task in &trigger.tasks {
+                    if cancellation.is_cancelled() {
+                        summary.status = if summary.started_tasks.is_empty() {
+                            KuduScheduleCompletionStatus::Deferred
                         } else {
-                            summary.partial(message.clone());
+                            KuduScheduleCompletionStatus::Partial
+                        };
+                        break;
+                    }
+                    match runtime.authorize_step(&trigger.schedule_id, &trigger.run_id) {
+                        Ok(authorization) if authorization.allowed => {}
+                        Ok(authorization) => {
+                            let message = format!(
+                                "条件或计划定义发生变化（{:?}），停止后续步骤。",
+                                authorization.reason
+                            );
+                            if summary.started_tasks.is_empty() {
+                                summary.status = KuduScheduleCompletionStatus::Deferred;
+                            } else {
+                                summary.partial(message.clone());
+                            }
+                            summary.issues.push(message);
+                            break;
                         }
-                        summary.issues.push(message);
-                        break;
+                        Err(error) => {
+                            summary.partial(format!("计划步骤授权检查失败：{error}"));
+                            break;
+                        }
                     }
+                    summary.started_tasks.push(*task);
+                    if let Err(error) = run_task(*task, &trigger, &task_context, &mut summary) {
+                        let stop_remaining = error.starts_with("计划条件");
+                        summary.partial(format!("{}：{error}", task.key()));
+                        if stop_remaining {
+                            break;
+                        }
+                    }
+                }
+
+                // A started mutation must keep its history even when shutdown cancels later steps.
+                if cancellation.is_cancelled() && !summary.started_tasks.is_empty() {
+                    summary.partial("退出时收到取消请求，请核对已执行的操作。");
+                }
+
+                if !summary.started_tasks.is_empty() {
+                    if let Err(error) =
+                        history.record(summary.history_entry(&trigger, started.elapsed()))
+                    {
+                        summary.partial(format!("写入 Kudu 计划运行历史失败：{error}"));
+                    }
+                }
+                match runtime.complete(&trigger.schedule_id, &trigger.run_id, summary.status) {
+                    Ok(()) => guard.completed = true,
                     Err(error) => {
-                        summary.partial(format!("计划步骤授权检查失败：{error}"));
-                        break;
+                        summary.partial(format!("提交计划完成状态失败：{error}"));
                     }
                 }
-                summary.started_tasks.push(*task);
-                if let Err(error) = run_task(*task, &trigger, &task_context, &mut summary) {
-                    let stop_remaining = error.starts_with("计划条件");
-                    summary.partial(format!("{}：{error}", task.key()));
-                    if stop_remaining {
-                        break;
-                    }
-                }
-            }
-
-            if cancellation.is_cancelled() {
-                return;
-            }
-
-            if !summary.started_tasks.is_empty() {
-                if let Err(error) =
-                    history.record(summary.history_entry(&trigger, started.elapsed()))
-                {
-                    summary.partial(format!("写入 Kudu 计划运行历史失败：{error}"));
-                }
-            }
-            if cancellation.is_cancelled() {
-                return;
-            }
-            match runtime.complete(&trigger.schedule_id, &trigger.run_id, summary.status) {
-                Ok(()) => guard.completed = true,
-                Err(error) => {
-                    summary.partial(format!("提交计划完成状态失败：{error}"));
-                }
-            }
-            let message = if summary.issues.is_empty() {
-                format!("计划 {} 执行完成。", trigger.schedule_name)
-            } else {
-                format!(
-                    "计划 {} 执行结束，{} 项需要关注：{}",
-                    trigger.schedule_name,
-                    summary.issues.len(),
-                    summary.issues.join("；")
-                )
-            };
-            let _ = sender.send(message);
-        });
+                let message = if summary.issues.is_empty() {
+                    format!("计划 {} 执行完成。", trigger.schedule_name)
+                } else {
+                    format!(
+                        "计划 {} 执行结束，{} 项需要关注：{}",
+                        trigger.schedule_name,
+                        summary.issues.len(),
+                        summary.issues.join("；")
+                    )
+                };
+                let _ = sender.send(message);
+            });
         self.receiver = Some(receiver);
     }
 }

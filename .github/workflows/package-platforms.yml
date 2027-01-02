@@ -166,6 +166,43 @@ jobs:
           }
           Write-Host "$hash  $($package.Name)"
 
+      - name: Run isolated Hosts, archive and shutdown regressions
+        shell: bash
+        env:
+          MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}
+        run: |
+          set -euo pipefail
+          cargo_args=(--color never)
+          build_args=(--release --locked)
+          if [[ "$RUNNER_OS" != macOS ]]; then
+            build_args+=(--target "$EXPECTED_TARGET" --target-dir outputs/cargo-target)
+          fi
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            mingw="$(cygpath -u "$MSYS2_ROOT")/ucrt64/bin"
+            export PATH="$mingw:$PATH"
+            CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$(cygpath -w "$mingw/gcc.exe")"
+            WINDRES="$(cygpath -w "$mingw/windres.exe")"
+            export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER WINDRES
+            cargo_args+=(--config configs/.cargo/config.toml)
+          fi
+          log=verification/isolated-regressions.log
+          cargo "${cargo_args[@]}" test "${build_args[@]}" -p app-unified --bin osxutility-unified \
+            -- --color never --test-threads=1 hosts:: archives:: shutdown:: 2>&1 | tee "$log"
+          for test in isolated_backup_round_trip recovery_accepts_native_encoding_and_rejects_empty_bom \
+            rejects_equal_length_edits_and_replaced_archives staging_rejects_late_destination_and_cancellation \
+            verifies_bytes_consumed_by_the_compressor failed_or_cancelled_staging_keeps_source_and_destination_intact \
+            exit_cancels_previews_waits_for_commits_and_rejects_new_work timeout_is_reported_once_without_replaying_work \
+            panic_is_reported_even_when_a_later_task_reaps_the_worker; do
+            grep -Fq "::$test ... ok" "$log" || { echo "::error::Missing regression $test"; exit 1; }
+          done
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cargo "${cargo_args[@]}" test "${build_args[@]}" -p app-platform-windows --lib \
+              -- --color never --test-threads=1 shutdown_waits_for_acknowledged_completion_without_replay \
+              unacknowledged_interruption_rolls_back_but_acknowledged_work_is_not_replayed 2>&1 | tee -a "$log"
+            grep -Fq '::shutdown_waits_for_acknowledged_completion_without_replay ... ok' "$log"
+            grep -Fq '::unacknowledged_interruption_rolls_back_but_acknowledged_work_is_not_replayed ... ok' "$log"
+          fi
+
       - name: Prepare Windows software OpenGL for GUI tests
         if: runner.os == 'Windows'
         shell: pwsh
@@ -211,10 +248,12 @@ jobs:
                   if line.strip() and not line.startswith("OSXUTILITY_SMOKE "):
                       print("::error::" + line[:500].replace("%", "%25"))
               raise SystemExit(0)
-          log = Path("verification/build.log")
+          log = Path("verification/isolated-regressions.log")
+          if not log.is_file():
+              log = Path("verification/build.log")
           if log.is_file():
               lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
-              markers = ("error", "ld.exe:", "undefined reference", "cannot find", "cannot open", "失败")
+              markers = ("error", "FAILED", "panicked", "ld.exe:", "undefined reference", "cannot find", "cannot open", "失败")
               errors = [line for line in lines if "Compiling " not in line and any(m in line.lower() for m in markers)]
               for line in dict.fromkeys(errors[-15:] + lines[-8:]):
                   line = re.sub(r"https?://\S+", "[URL]", line.strip())

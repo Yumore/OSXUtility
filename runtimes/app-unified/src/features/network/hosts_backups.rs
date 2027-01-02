@@ -30,7 +30,7 @@ pub(crate) fn directory() -> Result<PathBuf, String> {
     }
 }
 
-fn target() -> Result<PathBuf, String> {
+pub(super) fn target() -> Result<PathBuf, String> {
     if let Some(root) = sandbox::root() {
         return Ok(sandbox::directory(root)?.join("hosts"));
     }
@@ -195,7 +195,28 @@ mod tests {
             }
             fs::write(&path, OLD).unwrap();
             let update = crate::hosts::preview().unwrap();
-            crate::hosts::apply(&update).unwrap();
+            let workers = crate::shutdown::Workers::default();
+            let staged = update.clone();
+            workers.spawn(
+                crate::shutdown::Work::Hosts(Some(staged.result_hash.clone())),
+                move || {
+                    crate::hosts::apply(&staged).unwrap();
+                },
+            );
+            workers.seal();
+            assert!(workers
+                .wait(std::time::Instant::now() + std::time::Duration::from_secs(5))
+                .is_empty());
+            assert!(
+                crate::hosts::review_interrupted_write(Some(&update.result_hash))
+                    .unwrap()
+                    .contains("matches the intended")
+            );
+            assert!(
+                crate::hosts::review_interrupted_write(Some(&update.original_hash))
+                    .unwrap()
+                    .contains("differs from the intended")
+            );
             assert!(crate::hosts::apply(&update).is_err());
             let entry = list().unwrap().pop().unwrap();
             assert_eq!(entry.kind, Kind::Update);

@@ -342,6 +342,8 @@ mod malware_markers;
 mod memory_automation;
 #[path = "features/automation/activity_task_handle.rs"]
 mod activity_task_handle;
+#[path = "features/automation/shutdown.rs"]
+mod shutdown;
 #[path = "features/automation/activity_task_center.rs"]
 mod activity_task_center;
 #[path = "features/automation/activity_task_reporter.rs"]
@@ -1624,6 +1626,8 @@ impl UnifiedApp {
         let theme = theme_mode(context.theme());
         let (activity_task_center, activity_task_handle) =
             activity_task_center::ActivityTaskCenter::new();
+        shutdown::check_previous_exit(&activity_task_handle);
+        let hosts_backups = hosts_backup_ui::Panel::new(activity_task_handle.workers.clone());
         if let Some(error) = preferences_error.as_deref() {
             activity_task_handle.record_sampled_session_error(
                 "Load UI preferences",
@@ -2010,6 +2014,7 @@ impl UnifiedApp {
         #[cfg(windows)]
         let kudu_schedule_runner = kudu_schedule_runner::KuduScheduleRunner::new(
             kudu_schedule_runner::KuduScheduleRunnerServices {
+                workers: activity_task_handle.workers.clone(),
                 runtime: std::sync::Arc::clone(&kudu_schedule_runtime),
                 system_cleaner: app_space.cleaner_provider(),
                 registry_cleaner: schedule_registry_cleaner,
@@ -2910,7 +2915,7 @@ impl UnifiedApp {
             community_signature_update: None,
             community_signature_update_error: None,
             pending_community_signature_update: None,
-            hosts_backups: Default::default(),
+            hosts_backups,
             hosts_preview: None,
             pending_hosts_preview: None,
             hosts_preview_task: None,
@@ -5581,9 +5586,12 @@ impl UnifiedApp {
             String::new(),
         );
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = sender.send(hosts::apply(&preview));
-        });
+        self.activity_task_handle.workers.spawn(
+            shutdown::Work::Hosts(Some(preview.result_hash.clone())),
+            move || {
+                let _ = sender.send(hosts::apply(&preview));
+            },
+        );
         self.hosts_apply_task = Some(task);
         self.pending_hosts_apply = Some(receiver);
     }
@@ -5633,13 +5641,15 @@ impl UnifiedApp {
             path.clone(),
         );
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = sender.send(archives::preview_with_cancel_and_password(
-                &path,
-                Some(&cancel),
-                password.as_bytes(),
-            ));
-        });
+        self.activity_task_handle
+            .workers
+            .spawn(shutdown::Work::Archive, move || {
+                let _ = sender.send(archives::preview_with_cancel_and_password(
+                    &path,
+                    Some(&cancel),
+                    password.as_bytes(),
+                ));
+            });
         self.archive_preview = None;
         self.archive_notice = None;
         self.archive_preview_task = Some(task);
@@ -5679,14 +5689,16 @@ impl UnifiedApp {
         let worker_cancel = cancel.clone();
         let worker_progress = std::sync::Arc::clone(&progress);
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = sender.send(archives::extract_with_password_progress(
-                &preview,
-                worker_cancel,
-                worker_progress,
-                &password,
-            ));
-        });
+        self.activity_task_handle
+            .workers
+            .spawn(shutdown::Work::Archive, move || {
+                let _ = sender.send(archives::extract_with_password_progress(
+                    &preview,
+                    worker_cancel,
+                    worker_progress,
+                    &password,
+                ));
+            });
         self.archive_notice = None;
         self.archive_extract_task = Some(task);
         self.archive_extract_progress = Some(progress);
@@ -5726,13 +5738,15 @@ impl UnifiedApp {
             ),
         );
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = sender.send(archives::preview_compression_inputs_with_cancel(
-                &paths,
-                format,
-                Some(&cancel),
-            ));
-        });
+        self.activity_task_handle
+            .workers
+            .spawn(shutdown::Work::Archive, move || {
+                let _ = sender.send(archives::preview_compression_inputs_with_cancel(
+                    &paths,
+                    format,
+                    Some(&cancel),
+                ));
+            });
         self.compression_preview = None;
         self.compression_notice = None;
         self.compression_preview_task = Some(task);
@@ -5768,13 +5782,15 @@ impl UnifiedApp {
         let worker_cancel = cancel.clone();
         let worker_progress = std::sync::Arc::clone(&progress);
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = sender.send(archives::compress_with_progress(
-                &preview,
-                worker_cancel,
-                worker_progress,
-            ));
-        });
+        self.activity_task_handle
+            .workers
+            .spawn(shutdown::Work::Archive, move || {
+                let _ = sender.send(archives::compress_with_progress(
+                    &preview,
+                    worker_cancel,
+                    worker_progress,
+                ));
+            });
         self.compression_notice = None;
         self.compression_task = Some(task);
         self.compression_progress = Some(progress);
@@ -9205,35 +9221,47 @@ impl eframe::App for UnifiedApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.activity_task_handle.cancel_all_active();
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_secs(8);
+        self.activity_task_handle.begin_shutdown();
+        #[cfg(windows)]
+        let stopped = {
+            self.kudu_schedule_runner.cancel_active();
+            self.kudu_schedule_runtime.pause_dispatch()
+        };
+        #[cfg(unix)]
+        let stopped = {
+            self.posix_kudu_schedule_runner.cancel_active();
+            self.posix_kudu_schedule_runtime.stop()
+        };
+        let mut pending = self.activity_task_handle.workers.wait(deadline);
+        #[cfg(windows)]
+        let stopped = stopped.and_then(|()| {
+            if pending.contains(&shutdown::Work::Schedule) {
+                // The worker still owns its terminal transition. Never race it with interrupt_run.
+                return Ok(());
+            }
+            self.kudu_schedule_runtime.stop()
+        });
+        #[cfg(unix)]
         if !self
-            .activity_task_handle
-            .wait_for_shutdown_workers(std::time::Duration::from_secs(8))
+            .posix_kudu_schedule_runner
+            .wait_for_shutdown(deadline.saturating_duration_since(Instant::now()))
         {
-            eprintln!("A Cleaner Plus Toolbox worker did not finish cleanly during shutdown; partial progress may require review.");
+            pending.push(shutdown::Work::Schedule);
         }
+        if let Err(error) = stopped {
+            eprintln!("Could not stop the Kudu scheduler: {error}");
+            if !pending.contains(&shutdown::Work::Schedule) {
+                pending.push(shutdown::Work::Schedule);
+            }
+        }
+        shutdown::remember(&pending);
         self.persist_automation();
         #[cfg(windows)]
-        {
-            if self.preferences.ccleaner_auto_save {
-                if let Err(error) = self.ccleaner_rule_manager_panel.save_pending_changes() {
-                    eprintln!("Could not save Cleaner Plus rules on exit: {error}");
-                }
-            }
-            self.kudu_schedule_runner.cancel_active();
-            let _ = self.kudu_schedule_runtime.stop();
-        }
-        #[cfg(unix)]
-        {
-            self.posix_kudu_schedule_runner.cancel_active();
-            if let Err(error) = self.posix_kudu_schedule_runtime.stop() {
-                eprintln!("Could not stop the POSIX Kudu schedule runtime cleanly: {error}");
-            }
-            if !self
-                .posix_kudu_schedule_runner
-                .wait_for_shutdown(std::time::Duration::from_secs(8))
-            {
-                eprintln!("A POSIX Kudu scheduled scan did not finish during shutdown.");
+        if self.preferences.ccleaner_auto_save {
+            if let Err(error) = self.ccleaner_rule_manager_panel.save_pending_changes() {
+                eprintln!("Could not save Cleaner Plus rules on exit: {error}");
             }
         }
     }

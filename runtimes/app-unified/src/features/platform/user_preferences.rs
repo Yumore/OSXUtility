@@ -605,7 +605,7 @@ fn home_directory() -> Result<PathBuf, String> {
         .ok_or_else(|| "The current user's home directory is unavailable.".to_owned())
 }
 
-fn validate_directory(path: &Path) -> Result<(), String> {
+pub(crate) fn validate_directory(path: &Path) -> Result<(), String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| format!("Could not inspect UI preferences directory: {error}"))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {

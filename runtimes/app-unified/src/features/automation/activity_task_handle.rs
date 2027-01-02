@@ -6,7 +6,7 @@ use app_core::operation_id::OperationId;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) enum ActivityCenterEvent {
     Task(OperationId, TaskEvent),
@@ -85,7 +85,7 @@ pub(crate) struct ActivityTaskHandle {
     sender: ActivityQueue,
     cancellations: Arc<Mutex<HashMap<OperationId, CancellationToken>>>,
     sampled_diagnostic_counts: Arc<Mutex<HashMap<String, usize>>>,
-    shutdown_workers: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    pub(crate) workers: crate::shutdown::Workers,
 }
 
 impl ActivityTaskHandle {
@@ -97,7 +97,7 @@ impl ActivityTaskHandle {
             sender,
             cancellations,
             sampled_diagnostic_counts: Arc::new(Mutex::new(HashMap::new())),
-            shutdown_workers: Arc::new(Mutex::new(Vec::new())),
+            workers: Default::default(),
         }
     }
 
@@ -260,45 +260,12 @@ impl ActivityTaskHandle {
     }
 
     pub(crate) fn track_shutdown_worker(&self, worker: JoinHandle<()>) {
-        let mut workers = self
-            .shutdown_workers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        workers.retain(|worker| !worker.is_finished());
-        workers.push(worker);
+        self.workers.track_cleaner(worker);
     }
 
-    pub(crate) fn wait_for_shutdown_workers(&self, timeout: Duration) -> bool {
-        let deadline = Instant::now() + timeout;
-        let mut workers_joined_cleanly = true;
-        loop {
-            let (finished_workers, all_finished) = {
-                let mut workers = self
-                    .shutdown_workers
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let mut finished = Vec::new();
-                let mut index = 0;
-                while index < workers.len() {
-                    if workers[index].is_finished() {
-                        finished.push(workers.swap_remove(index));
-                    } else {
-                        index += 1;
-                    }
-                }
-                (finished, workers.is_empty())
-            };
-            for worker in finished_workers {
-                workers_joined_cleanly &= worker.join().is_ok();
-            }
-            if all_finished {
-                return workers_joined_cleanly;
-            }
-            if Instant::now() >= deadline {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+    pub(crate) fn begin_shutdown(&self) {
+        self.workers.seal();
+        self.cancel_all_active();
     }
 
     pub(crate) fn cancellation_requested(&self, operation_id: &OperationId) -> bool {

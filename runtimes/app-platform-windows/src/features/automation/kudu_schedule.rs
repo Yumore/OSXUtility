@@ -560,7 +560,10 @@ impl WindowsKuduScheduleRuntimeProvider {
             let Some(active) = state.active.as_mut() else {
                 return Ok(());
             };
-            if active.schedule_id != schedule_id || active.run_id != run_id {
+            if active.schedule_id != schedule_id
+                || active.run_id != run_id
+                || active.orphaned_at.is_some()
+            {
                 return Ok(());
             }
             if !active.acked {
@@ -596,7 +599,8 @@ impl WindowsKuduScheduleRuntimeProvider {
         Ok(())
     }
 
-    pub fn stop(&self) -> Result<(), String> {
+    /// Stop admitting new occurrences without interrupting an acknowledged worker.
+    pub fn pause_dispatch(&self) -> Result<(), String> {
         {
             let mut stopped = self
                 .worker
@@ -607,6 +611,11 @@ impl WindowsKuduScheduleRuntimeProvider {
             self.worker.generation.fetch_add(1, Ordering::SeqCst);
             self.worker.wake.notify_all();
         }
+        Ok(())
+    }
+
+    pub fn stop(&self) -> Result<(), String> {
+        self.pause_dispatch()?;
         let _evaluation = self
             .evaluating
             .lock()
@@ -1904,6 +1913,34 @@ mod tests {
                 .reason,
             Some(KuduScheduleWaitingReason::Busy)
         );
+    }
+
+    #[test]
+    fn shutdown_waits_for_acknowledged_completion_without_replay() {
+        let entry = daily_schedule("exit", KuduScheduleMissedRunPolicy::Once);
+        let (provider, store, _) = scheduler(vec![entry], now(9, 1), clear_environment());
+        provider.check_now().unwrap();
+        let trigger = provider.take_pending_triggers().unwrap().remove(0);
+        assert!(provider
+            .acknowledge(&trigger.schedule_id, &trigger.run_id)
+            .unwrap());
+        provider.pause_dispatch().unwrap();
+        assert!(provider.has_active_run());
+        provider
+            .complete(
+                &trigger.schedule_id,
+                &trigger.run_id,
+                KuduScheduleCompletionStatus::Partial,
+            )
+            .unwrap();
+        provider.stop().unwrap();
+        assert_eq!(
+            store.list().unwrap()[0].last_run_status,
+            KuduScheduleRunStatus::Partial
+        );
+        assert!(!provider.has_active_run());
+        provider.check_now().unwrap();
+        assert!(provider.take_pending_triggers().unwrap().is_empty());
     }
 
     #[test]

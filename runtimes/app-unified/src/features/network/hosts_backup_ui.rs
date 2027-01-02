@@ -19,6 +19,7 @@ enum Response {
 
 #[derive(Default)]
 pub(crate) struct Panel {
+    workers: crate::shutdown::Workers,
     pub active: bool,
     pub entries: Vec<Entry>,
     pub preview: Option<Preview>,
@@ -29,6 +30,13 @@ pub(crate) struct Panel {
 }
 
 impl Panel {
+    pub(crate) fn new(workers: crate::shutdown::Workers) -> Self {
+        Self {
+            workers,
+            ..Self::default()
+        }
+    }
+
     pub fn open(&mut self) {
         self.active = true;
         self.refresh();
@@ -41,13 +49,19 @@ impl Panel {
     fn start(&mut self, action: impl FnOnce() -> Result<Response, String> + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
+        let digest = self
+            .preview
+            .as_ref()
+            .filter(|_| self.confirm == Some(Confirmation::Restore))
+            .map(|plan| plan.backup_hash.clone());
         self.confirm = None;
         self.error = None;
         self.notice = None;
         self.preview = None;
-        std::thread::spawn(move || {
-            let _ = tx.send(action());
-        });
+        self.workers
+            .spawn(crate::shutdown::Work::Hosts(digest), move || {
+                let _ = tx.send(action());
+            });
     }
 
     fn refresh(&mut self) {
@@ -103,7 +117,7 @@ impl Panel {
                 .e2e(Control::CloseBackups)
                 .clicked()
             {
-                *self = Self::default();
+                *self = Self::new(self.workers.clone());
             } else if ui
                 .button(t("refresh"))
                 .e2e(Control::RefreshBackups)
